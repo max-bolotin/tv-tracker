@@ -6,6 +6,7 @@ import com.tvtracker.model.Actor;
 import com.tvtracker.model.MovieEntry;
 import com.tvtracker.model.MovieSearchResult;
 import com.tvtracker.model.ShowSearchResult;
+import com.tvtracker.model.ProductionStatus;
 import com.tvtracker.model.TrackedShow;
 import com.tvtracker.provider.OmdbProvider.MovieEnrichmentException;
 import com.tvtracker.provider.OmdbProvider.ShowEnrichmentStatus;
@@ -430,6 +431,10 @@ public class MetadataService {
         // Keep catalogued seasons even when no episodes are available yet. If a
         // season contained only episode 0 entries, continue treating it as empty.
         boolean hadEpisodeEntries = chosen.episodes != null && !chosen.episodes.isEmpty();
+        if (merged.productionStatus == ProductionStatus.ENDED
+            && (chosen.episodes == null || copy.episodes.isEmpty())) {
+          continue;
+        }
         if (!hadEpisodeEntries || !copy.episodes.isEmpty()) {
           mergedSeasons.add(copy);
         }
@@ -535,6 +540,9 @@ public class MetadataService {
   private void filterZeroSeasonsAndEpisodes(TrackedShow show) {
     if (show.seasons == null) return;
     show.seasons.removeIf(s -> s.number == 0);
+    if (show.productionStatus == ProductionStatus.ENDED) {
+      show.seasons.removeIf(s -> s.episodes == null || s.episodes.isEmpty());
+    }
     show.seasons.removeIf(s -> {
       if (s.episodes == null) {
         s.episodes = new ArrayList<>();

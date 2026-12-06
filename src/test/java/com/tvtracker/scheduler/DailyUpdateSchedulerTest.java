@@ -4,6 +4,7 @@ import com.tvtracker.model.Actor;
 import com.tvtracker.model.Episode;
 import com.tvtracker.model.Season;
 import com.tvtracker.model.TrackedShow;
+import com.tvtracker.model.ProductionStatus;
 import com.tvtracker.model.WatchStatus;
 import com.tvtracker.provider.MetadataService;
 import com.tvtracker.storage.JsonStorageService;
@@ -117,6 +118,34 @@ public class DailyUpdateSchedulerTest {
 
         assertThat(existing.cast).isNotNull().isEmpty();
         verify(storage).saveAll(eq("u3"), anyList());
+    }
+
+    @Test
+    void endedShowPrunesEmptySeasonsAndMovesToFinished() throws Exception {
+        TrackedShow existing = makeShow("Ended show", new ArrayList<>());
+        existing.tmdbId = 83L;
+        existing.productionStatus = ProductionStatus.ENDED;
+        existing.watchStatus = WatchStatus.WATCHING_NOW;
+        existing.seasons = new ArrayList<>(List.of(new Season(1), new Season(2)));
+        existing.seasons.get(0).episodes = new ArrayList<>(List.of(
+                new Episode(1, "Episode", LocalDate.now().minusDays(1).toString())));
+        existing.seasons.get(0).episodes.getFirst().watched = true;
+        existing.seasons.get(1).episodes = new ArrayList<>();
+
+        TrackedShow fresh = makeShow("Ended show", new ArrayList<>());
+        fresh.productionStatus = ProductionStatus.ENDED;
+        fresh.seasons = new ArrayList<>(List.of(new Season(1)));
+        fresh.seasons.getFirst().episodes = new ArrayList<>(List.of(
+                new Episode(1, "Episode", LocalDate.now().minusDays(1).toString())));
+
+        when(storage.listUserIds()).thenReturn(List.of("ended-user"));
+        when(storage.loadAll("ended-user")).thenReturn(new ArrayList<>(List.of(existing)));
+        when(metadata.fetchDetails(83L, null, false)).thenReturn(fresh);
+
+        scheduler.doCheck();
+
+        assertThat(existing.seasons).extracting(season -> season.number).containsExactly(1);
+        assertThat(existing.watchStatus).isEqualTo(WatchStatus.FINISHED);
     }
 
     @Test
