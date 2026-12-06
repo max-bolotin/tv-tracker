@@ -1,7 +1,7 @@
 package com.tvtracker.provider;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.tvtracker.model.*;
 import java.nio.charset.StandardCharsets;
 import org.springframework.beans.factory.annotation.Value;
@@ -108,7 +108,7 @@ public class TvMazeProvider implements MetadataProvider {
         try {
             JsonNode root = get(baseUrl + "/updates/shows?since=day");
             List<Long> ids = new ArrayList<>();
-            root.fieldNames().forEachRemaining(id -> ids.add(Long.parseLong(id)));
+            root.propertyNames().forEach(id -> ids.add(Long.parseLong(id)));
             return ids;
         } catch (Exception e) {
             throw new RuntimeException("TVMaze fetchRecentlyUpdatedIds failed", e);

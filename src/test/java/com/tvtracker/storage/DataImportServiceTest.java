@@ -1,6 +1,6 @@
 package com.tvtracker.storage;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.tvtracker.controller.SseController;
 import com.tvtracker.exception.InvalidImportException;
 import com.tvtracker.model.MovieEntry;
@@ -40,7 +40,7 @@ class DataImportServiceTest {
 
   @BeforeEach
   void setUp() throws IOException {
-    mapper = new ObjectMapper().findAndRegisterModules();
+    mapper = new ObjectMapper();
     SseController sse = mock(SseController.class);
     showStorage = new JsonStorageService(tempDir.resolve("users").toString(), mapper, sse);
     movieStorage = new MovieStorageService(
@@ -477,7 +477,7 @@ class DataImportServiceTest {
     var root = mapper.readTree(mapper.writeValueAsBytes(payload));
 
     java.util.Set<String> keys = new java.util.HashSet<>();
-    root.fieldNames().forEachRemaining(keys::add);
+    root.propertyNames().forEach(keys::add);
     assertEquals(java.util.Set.of(
             "version", "shows", "watchlist_shows", "up_to_date_shows",
             "finished_shows", "stopped_shows", "movies"),

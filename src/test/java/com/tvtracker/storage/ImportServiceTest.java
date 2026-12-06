@@ -1,6 +1,6 @@
 package com.tvtracker.storage;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.tvtracker.model.*;
 import org.junit.jupiter.api.Test;
 

@@ -1,6 +1,6 @@
 package com.tvtracker.provider;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.tvtracker.model.Season;
 import com.tvtracker.model.TrackedShow;
 import org.junit.jupiter.api.BeforeEach;
