@@ -9,7 +9,8 @@ COPY frontend/tsconfig*.json frontend/
 COPY src ./src
 COPY frontend/src ./frontend/src
 COPY frontend/public ./frontend/public
-RUN mvn -B clean package -DskipTests
+RUN printf '<toolchains><toolchain><type>jdk</type><provides><version>25</version></provides><configuration><jdkHome>%s</jdkHome></configuration></toolchain></toolchains>' "$JAVA_HOME" > /tmp/toolchains.xml \
+    && mvn -B -t /tmp/toolchains.xml clean package -DskipTests
 
 # --- Stage 2: runtime ---
 FROM eclipse-temurin:25-jre-alpine
