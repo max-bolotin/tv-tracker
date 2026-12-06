@@ -1,6 +1,6 @@
 package com.tvtracker.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.tvtracker.model.ImportExportPayload;
 import com.tvtracker.model.TrackedShow;
 import com.tvtracker.scheduler.DailyUpdateScheduler;

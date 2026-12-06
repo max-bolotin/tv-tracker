@@ -1,6 +1,7 @@
 package com.tvtracker.storage;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import com.tvtracker.controller.SseController;
 import com.tvtracker.model.MovieEntry;
 import org.junit.jupiter.api.Assumptions;
@@ -283,7 +284,7 @@ class MovieStorageServiceTest {
         Files.writeString(movieFile, corruptJson);
         MovieStorageService storage = createService(tempDir.resolve("users"), moviesRoot.toString());
 
-        org.junit.jupiter.api.Assertions.assertThrows(IOException.class, () -> storage.load("alice"));
+        org.junit.jupiter.api.Assertions.assertThrows(JacksonException.class, () -> storage.load("alice"));
 
         assertEquals(corruptJson, Files.readString(movieFile));
     }

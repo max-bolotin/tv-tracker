@@ -1,9 +1,9 @@
 package com.tvtracker.storage;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import com.tvtracker.controller.SseController;
 import com.tvtracker.exception.InvalidImportException;
 import com.tvtracker.model.ImportExportPayload;
@@ -59,7 +59,7 @@ public class DataImportService {
         JsonNode root;
         try {
             root = mapper.readTree(input);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new InvalidImportException("Import file is not valid JSON", e);
         }
         if (root == null || !root.isObject()) {
@@ -82,10 +82,10 @@ public class DataImportService {
 
         ImportExportPayload payload;
         try {
-            ObjectNode showPayload = root.deepCopy();
+            ObjectNode showPayload = (ObjectNode) root.deepCopy();
             showPayload.remove("movies");
             payload = mapper.treeToValue(showPayload, ImportExportPayload.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             throw new InvalidImportException("Import file contains invalid show data", e);
         }
         payload.version = version;
@@ -213,10 +213,10 @@ public class DataImportService {
 
             MovieEntry movie;
             try {
-                ObjectNode movieNode = node.deepCopy();
+                ObjectNode movieNode = (ObjectNode) node.deepCopy();
                 movieNode.remove("lastRefreshedAt");
                 movie = mapper.treeToValue(movieNode, MovieEntry.class);
-            } catch (JsonProcessingException e) {
+            } catch (JacksonException e) {
                 throw new InvalidImportException(fieldPrefix + " contains invalid movie data", e);
             }
             movie.tmdbId = tmdbId;

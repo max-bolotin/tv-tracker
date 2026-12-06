@@ -2,8 +2,8 @@ package com.tvtracker.provider;
 
 import static org.slf4j.LoggerFactory.getLogger;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import com.tvtracker.exception.MovieNotFoundException;
 import com.tvtracker.exception.UpstreamServiceException;
 import com.tvtracker.model.*;

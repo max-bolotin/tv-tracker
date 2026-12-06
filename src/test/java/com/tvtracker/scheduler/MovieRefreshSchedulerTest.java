@@ -5,7 +5,7 @@ import com.tvtracker.exception.MovieNotFoundException;
 import com.tvtracker.model.MovieEntry;
 import com.tvtracker.provider.MetadataService;
 import com.tvtracker.provider.MetadataService.MovieMetadataResult;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.tvtracker.storage.JsonStorageService;
 import com.tvtracker.storage.MovieStorageService;
 import java.time.Clock;

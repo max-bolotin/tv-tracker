@@ -1,6 +1,6 @@
 package com.tvtracker.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.tvtracker.exception.GlobalExceptionHandler;
 import com.tvtracker.exception.InvalidImportException;
 import com.tvtracker.scheduler.DailyUpdateScheduler;

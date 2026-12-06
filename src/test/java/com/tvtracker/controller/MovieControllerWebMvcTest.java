@@ -1,6 +1,6 @@
 package com.tvtracker.controller;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.tvtracker.config.SecurityConfig;
 import com.tvtracker.exception.GlobalExceptionHandler;
 import com.tvtracker.exception.MovieNotFoundException;
@@ -10,7 +10,7 @@ import com.tvtracker.provider.MetadataService.MovieMetadataResult;
 import com.tvtracker.storage.MovieStorageService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
