@@ -260,8 +260,7 @@ public class ShowController {
     if (fresh.seasons == null || fresh.seasons.isEmpty()) {
       fresh.seasons = existing.seasons != null ? existing.seasons : new ArrayList<>();
     }
-    if (fresh.productionStatus == ProductionStatus.ENDED
-        || existing.productionStatus == ProductionStatus.ENDED) {
+    if (fresh.productionStatus == ProductionStatus.ENDED) {
       fresh.seasons.removeIf(s -> s.episodes == null || s.episodes.isEmpty());
     }
     long existingCastCount = existing.cast == null ? 0L : (long) existing.cast.size();
@@ -303,6 +302,11 @@ public class ShowController {
     } catch (Exception e) {
       log.warn("refreshShow: failed to evaluate watch status change for {}: {}", existing.title,
           e.getMessage());
+    }
+    if ((existing.productionStatus == ProductionStatus.ENDED
+        && fresh.productionStatus == ProductionStatus.ONGOING)
+        || fresh.productionStatus == ProductionStatus.ENDED) {
+      fresh.recalculateStatus();
     }
     boolean statusChanged = fresh.watchStatus != existing.watchStatus;
     fresh.metadataLastRefreshedAt = now;

@@ -526,10 +526,8 @@ public class DailyUpdateScheduler {
     if (fresh.productionStatus != null) {
       existing.productionStatus = fresh.productionStatus;
     }
-    if (fresh.productionStatus == com.tvtracker.model.ProductionStatus.ENDED
-        || existing.productionStatus == com.tvtracker.model.ProductionStatus.ENDED) {
+    if (existing.productionStatus == com.tvtracker.model.ProductionStatus.ENDED) {
       existing.seasons.removeIf(s -> s.episodes == null || s.episodes.isEmpty());
-      existing.recalculateStatus();
     }
     for (var freshSeason : fresh.seasons) {
       // skip season number 0
@@ -573,6 +571,7 @@ public class DailyUpdateScheduler {
     }
     existing.totalSeasons = fresh.totalSeasons;
     existing.productionStatus = fresh.productionStatus;
+    existing.recalculateStatus();
     return addedAny;
   }
 }
