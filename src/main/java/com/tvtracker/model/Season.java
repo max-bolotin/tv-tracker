@@ -19,7 +19,7 @@ public class Season {
     }
 
     public boolean allWatched() {
-        return !episodes.isEmpty() && episodes.stream().allMatch(e -> e.watched);
+        return episodes != null && !episodes.isEmpty() && episodes.stream().allMatch(e -> e.watched);
     }
 
     public int getNumber() { return number; }

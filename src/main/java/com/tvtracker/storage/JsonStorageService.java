@@ -61,6 +61,9 @@ public class JsonStorageService {
             int beforeSeasons = s.seasons == null ? 0 : s.seasons.size();
             if (s.seasons != null) {
                 s.seasons.removeIf(se -> se.number == 0);
+                if (s.productionStatus == com.tvtracker.model.ProductionStatus.ENDED) {
+                    s.seasons.removeIf(se -> se.episodes == null || se.episodes.isEmpty());
+                }
                 for (var se : s.seasons) {
                     if (se.episodes != null) {
                         int beforeEps = se.episodes.size();

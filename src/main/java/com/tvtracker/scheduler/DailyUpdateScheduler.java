@@ -523,6 +523,14 @@ public class DailyUpdateScheduler {
    */
   private boolean mergeNewEpisodes(TrackedShow existing, TrackedShow fresh) {
     boolean addedAny = false;
+    if (fresh.productionStatus != null) {
+      existing.productionStatus = fresh.productionStatus;
+    }
+    if (fresh.productionStatus == com.tvtracker.model.ProductionStatus.ENDED
+        || existing.productionStatus == com.tvtracker.model.ProductionStatus.ENDED) {
+      existing.seasons.removeIf(s -> s.episodes == null || s.episodes.isEmpty());
+      existing.recalculateStatus();
+    }
     for (var freshSeason : fresh.seasons) {
       // skip season number 0
       if (freshSeason.number == 0) {

@@ -110,14 +110,14 @@ class TrackedShowStatusTest {
     }
 
     @Test
-    void seasonWithNoEpisodes_doesNotCountAsAllWatched() {
+    void endedShow_ignoresEmptySeasonWhenCalculatingFinishedStatus() {
         // A season with zero episodes should not satisfy allWatched
         TrackedShow s = show(ProductionStatus.ENDED, WatchStatus.WATCHING_NOW,
                 season(1, ep(1, true)),
                 new Season(2) /* empty */);
         s.recalculateStatus();
-        // season 2 has no episodes → allWatched() returns false → WATCHING_NOW, not FINISHED
-        assertEquals(WatchStatus.WATCHING_NOW, s.watchStatus);
+        // Empty seasons are not unfinished episodes for a finished show.
+        assertEquals(WatchStatus.FINISHED, s.watchStatus);
     }
 
     // --- Season.allWatched tests ---

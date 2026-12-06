@@ -83,31 +83,12 @@ public class TrackedShow {
         if (watchStatus == WatchStatus.DROPPED) return;
 
         boolean anyWatched = seasons.stream().anyMatch(s -> s.episodes != null && s.episodes.stream().anyMatch(e -> e.watched));
-
-        int lastNonEmptySeason = seasons.stream()
+        boolean allWatched = seasons.stream()
                 .filter(s -> s.episodes != null && !s.episodes.isEmpty())
-                .mapToInt(s -> s.number)
-                .max()
-                .orElse(0);
-
-        boolean hasFutureUnreleasedSeason = seasons.stream()
-                .filter(s -> s.number > lastNonEmptySeason)
-                .anyMatch(s -> s.episodes == null || s.episodes.isEmpty());
-
-        boolean allWatched;
-        if (lastNonEmptySeason == 0) {
-            allWatched = false;
-        } else {
-            final int cutoff = lastNonEmptySeason;
-            boolean allAvailableSeasonWatched = seasons.stream()
-                    .filter(s -> s.number <= cutoff)
-                    .allMatch(Season::allWatched);
-            if (productionStatus == ProductionStatus.ONGOING) {
-                allWatched = allAvailableSeasonWatched;
-            } else {
-                allWatched = allAvailableSeasonWatched && !hasFutureUnreleasedSeason;
-            }
-        }
+                .allMatch(Season::allWatched);
+        boolean hasAnyNonEmptySeason = seasons.stream()
+                .anyMatch(s -> s.episodes != null && !s.episodes.isEmpty());
+        allWatched = hasAnyNonEmptySeason && allWatched;
 
         if (!anyWatched) {
             watchStatus = WatchStatus.NOT_WATCHED;

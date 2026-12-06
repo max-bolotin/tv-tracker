@@ -3,6 +3,7 @@ package com.tvtracker.controller;
 import com.tvtracker.exception.ShowNotFoundException;
 import com.tvtracker.model.ShowSearchResult;
 import com.tvtracker.model.TrackedShow;
+import com.tvtracker.model.ProductionStatus;
 import com.tvtracker.model.WatchStatus;
 import com.tvtracker.provider.MetadataService;
 import com.tvtracker.security.CurrentUserContext;
@@ -258,6 +259,10 @@ public class ShowController {
     }
     if (fresh.seasons == null || fresh.seasons.isEmpty()) {
       fresh.seasons = existing.seasons != null ? existing.seasons : new ArrayList<>();
+    }
+    if (fresh.productionStatus == ProductionStatus.ENDED
+        || existing.productionStatus == ProductionStatus.ENDED) {
+      fresh.seasons.removeIf(s -> s.episodes == null || s.episodes.isEmpty());
     }
     long existingCastCount = existing.cast == null ? 0L : (long) existing.cast.size();
     long freshCastCount = fresh.cast == null ? 0L : (long) fresh.cast.size();
