@@ -149,6 +149,35 @@ public class DailyUpdateSchedulerTest {
     }
 
     @Test
+    void reopenedShowKeepsAnnouncedEmptySeasonAndBecomesOngoing() throws Exception {
+        TrackedShow existing = makeShow("Reopened show", new ArrayList<>());
+        existing.tmdbId = 85L;
+        existing.productionStatus = ProductionStatus.ENDED;
+        existing.watchStatus = WatchStatus.FINISHED;
+        existing.seasons = new ArrayList<>(List.of(new Season(1)));
+        existing.seasons.getFirst().episodes = new ArrayList<>(List.of(
+                new Episode(1, "Finale", LocalDate.now().minusDays(1).toString())));
+        existing.seasons.getFirst().episodes.getFirst().watched = true;
+
+        TrackedShow fresh = makeShow("Reopened show", new ArrayList<>());
+        fresh.productionStatus = ProductionStatus.ONGOING;
+        fresh.seasons = new ArrayList<>(List.of(new Season(1), new Season(2)));
+        fresh.seasons.getFirst().episodes = new ArrayList<>(List.of(
+                new Episode(1, "Finale", LocalDate.now().minusDays(1).toString())));
+
+        when(storage.listUserIds()).thenReturn(List.of("reopened-user"));
+        when(storage.loadAll("reopened-user")).thenReturn(new ArrayList<>(List.of(existing)));
+        when(metadata.fetchDetails(85L, null, false)).thenReturn(fresh);
+
+        scheduler.doCheck();
+
+        assertThat(existing.productionStatus).isEqualTo(ProductionStatus.ONGOING);
+        assertThat(existing.seasons).extracting(season -> season.number).containsExactly(1, 2);
+        assertThat(existing.seasons.getLast().episodes).isEmpty();
+        assertThat(existing.watchStatus).isEqualTo(WatchStatus.UP_TO_DATE);
+    }
+
+    @Test
     void freshNonEmpty_replacesExisting() throws Exception {
         TrackedShow existing = makeShow("E4", new ArrayList<>(List.of(new Actor("C", null))));
         TrackedShow fresh = makeShow("E4", new ArrayList<>(List.of(new Actor("D", null))));
