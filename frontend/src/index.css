@@ -758,6 +758,101 @@ body {
   color: var(--text-primary);
   font-size: 1.1rem;
 }
+
+.match-panel {
+  margin-top: 0.85rem;
+  min-height: 44px;
+}
+.match-button,
+.match-recalculate,
+.match-error button {
+  border: 1px solid var(--card-border);
+  border-radius: 8px;
+  background: var(--card-bg);
+  color: var(--text-primary);
+  padding: 0.55rem 0.8rem;
+  cursor: pointer;
+}
+.match-button:hover,
+.match-recalculate:hover,
+.match-error button:hover {
+  border-color: #ff7a18;
+}
+.match-loading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--text-secondary);
+}
+.match-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+.match-dots i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #ff7a18;
+  animation: match-pulse 1s ease-in-out infinite;
+}
+.match-dots i:nth-child(2) { animation-delay: 0.15s; }
+.match-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes match-pulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1); }
+}
+.match-result {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.match-ring {
+  --match-percent: 0deg;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: 0 0 64px;
+  background: conic-gradient(#ff7a18 var(--match-percent), var(--card-border) 0);
+  position: relative;
+}
+.match-ring::after {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  border-radius: 50%;
+  background: var(--modal-bg);
+}
+.match-ring strong {
+  position: relative;
+  z-index: 1;
+  font-size: 0.9rem;
+}
+.match-copy {
+  min-width: 0;
+}
+.match-source {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 0.72rem;
+  margin-bottom: 0.1rem;
+}
+.match-copy p {
+  margin: 0.25rem 0;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+.match-error {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .match-dots i { animation: none; }
+}
 .cast-name {
   font-size: 0.68rem;
   color: var(--text-primary);

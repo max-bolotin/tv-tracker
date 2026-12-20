@@ -350,6 +350,9 @@ public class MetadataService {
       merged.productionStatus = fromTmdb.productionStatus != null ? fromTmdb.productionStatus
           : fromTvmaze.productionStatus;
       merged.cast = fromTmdb.cast != null && !fromTmdb.cast.isEmpty() ? fromTmdb.cast : fromTvmaze.cast;
+      merged.matchGenres = fromTmdb.matchGenres;
+      merged.matchCreators = fromTmdb.matchCreators;
+      merged.matchNetworks = fromTmdb.matchNetworks;
       log.debug("fetchDetails: merged show='{}' castSize={} fromTmdb={} fromTvmaze={}",
           merged.title,
           merged.cast == null ? 0 : merged.cast.size(),
@@ -527,6 +530,7 @@ public class MetadataService {
         copy.cast.add(new Actor(actor.name, actor.profilePath, actor.linkUrl));
       }
     }
+    copy.matchGenres = source.matchGenres == null ? new ArrayList<>() : new ArrayList<>(source.matchGenres);
     copy.imdbRating = source.imdbRating;
     copy.rottenTomatoesScore = source.rottenTomatoesScore;
     copy.personalRating = source.personalRating;

@@ -87,3 +87,16 @@ export interface CurrentUser {
   email?: string | null;
   picture?: string | null;
 }
+
+export interface MatchScoreResult {
+  percent: number;
+  verdict: 'LIKELY_FAVORITE' | 'LIKELY_LIKE' | 'UNSURE' | 'UNLIKELY';
+  confidence: 'low' | 'medium' | 'high';
+  reason: string;
+  source: 'LLM' | 'HEURISTIC';
+  provider?: string | null;
+  cached: boolean;
+  computedAt: string;
+  ratingCount?: number | null;
+  requiredRatings?: number | null;
+}

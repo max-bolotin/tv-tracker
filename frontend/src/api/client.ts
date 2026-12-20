@@ -1,4 +1,4 @@
-import type { CurrentUser, MovieEntry, MoviePreview, MovieSearchResult, TrackedShow, ShowSearchResult, WatchStatus, MovieStatus } from '../types';
+import type { CurrentUser, MovieEntry, MoviePreview, MovieSearchResult, TrackedShow, ShowSearchResult, WatchStatus, MovieStatus, MatchScoreResult } from '../types';
 
 const BASE = '/api';
 
@@ -137,6 +137,24 @@ export const api = {
   refresh: () => req<{ message: string; nextRefreshAt: string }>('/data/refresh', { method: 'POST' }),
 
   getPopular: (limit = 20) => req<ShowSearchResult[]>(`/shows/popular?limit=${limit}`),
+
+  getMatch: (tmdbId: number, mediaType: 'tv' | 'movie', signal?: AbortSignal) =>
+    req<MatchScoreResult>(`/shows/${tmdbId}/match?mediaType=${mediaType}`, { signal }),
+
+  postMatch: (tmdbId: number, mediaType: 'tv' | 'movie', refresh = false, signal?: AbortSignal) =>
+    req<MatchScoreResult>(`/shows/${tmdbId}/match?mediaType=${mediaType}&refresh=${refresh}`, {
+      method: 'POST',
+      signal,
+    }),
+
+  getMovieMatch: (tmdbId: number, signal?: AbortSignal) =>
+    req<MatchScoreResult>(`/movies/${tmdbId}/match?mediaType=movie`, { signal }),
+
+  postMovieMatch: (tmdbId: number, refresh = false, signal?: AbortSignal) =>
+    req<MatchScoreResult>(`/movies/${tmdbId}/match?mediaType=movie&refresh=${refresh}`, {
+      method: 'POST',
+      signal,
+    }),
 
   refreshShow: (id: string, force = false) =>
     req<TrackedShow>(`/shows/${id}/refresh${force ? '?force=true' : ''}`, { method: 'POST' }),

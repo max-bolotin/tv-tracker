@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { MovieDetail } from '../components/MovieDetail';
 import { api } from '../api/client';
-import type { MovieEntry } from '../types';
+import type { MovieEntry, MoviePreview } from '../types';
 
 vi.mock('../api/client', () => ({
   api: {
@@ -16,8 +16,26 @@ const movie: MovieEntry = {
   title: 'Arrival',
   status: 'PLANNED',
 };
+const preview: MoviePreview = {
+  tmdbId: 1,
+  title: 'Arrival',
+  status: 'PLANNED',
+};
 
 describe('MovieDetail personal rating', () => {
+  it('shows match prediction for an unrated, unwatched search preview', () => {
+    render(
+      <MovieDetail
+        movie={preview}
+        onClose={vi.fn()}
+        onUpdate={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Will I love it?' })).toBeInTheDocument();
+  });
+
   it('keeps an unset rating null unless the slider is changed', () => {
     vi.mocked(api.updateMovieRating).mockResolvedValue(movie);
     render(

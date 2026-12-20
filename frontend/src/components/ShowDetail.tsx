@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { TrackedShow, Episode, WatchStatus } from '../types';
 import { api } from '../api/client';
+import { MatchPanel } from './MatchPanel';
 
 interface Props {
   show: TrackedShow;
@@ -343,6 +344,9 @@ export function ShowDetail(props: Props) {
                 </span>
               )}
             </div>
+            {show.personalRating == null && show.watchStatus === 'NOT_WATCHED' && (
+              <MatchPanel tmdbId={show.tmdbId} mediaType="tv" eligible />
+            )}
           </div>
         </div>
 

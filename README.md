@@ -36,6 +36,30 @@ Then open http://localhost:5173
 | `app.storage.path` | `./data/users/` | Per-user JSON files directory (files named `<userId>.json`) |
 | `app.tmdb.api-key` | *(empty)* | TMDB API key — set via env var `TMDB_API_KEY` |
 | `app.scheduler.cron` | `0 0 3 * * *` | Daily update check schedule |
+| `features.ai-match.enabled` | `true` | Enables the AI match feature |
+| `features.ai-match.mode` | `ALL` | `ALL` or `PREMIUM` account access mode |
+| `features.ai-match.min-ratings` | `10` | Rated shows required before heuristic matching |
+| `features.ai-match.providers` | `groq,gemini,openai,openrouter` | Comma-separated OpenAI-compatible provider fallback order |
+| `features.ai-match.debug-logging` | `false` | When enabled, logs provider/model, response status and parsed score/reason (never the prompt or API key) |
+| `features.ai-match.cache-ttl` | `P30D` | Match score cache lifetime |
+| `features.ai-match.cooldown` | `PT5S` | Per-user, per-item POST cooldown |
+| `features.ai-match.provider-cooldown` | `PT10M` | Default provider cooldown after HTTP 429/5xx |
+| `features.ai-match.llm-daily-limit` | `10` | Maximum LLM calls per user per day |
+| `features.ai-match.heuristic-weight` | `0.6` | Final score heuristic weight |
+| `features.ai-match.llm-weight` | `0.4` | Final score LLM weight |
+
+AI match provider environment variables:
+
+| Provider | Default API base URL (override env var) | API key env var | Model env var | Timeout env var | Get a key |
+|---|---|---|---|---|---|
+| Groq | `https://api.groq.com/openai/v1` (`GROQ_BASE_URL`) | `GROQ_API_KEY` | `GROQ_MODEL` | `GROQ_TIMEOUT` | [Groq console](https://console.groq.com/keys) |
+| Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` (`GEMINI_BASE_URL`) | `GEMINI_API_KEY` | `GEMINI_MODEL` | `GEMINI_TIMEOUT` | [Google AI Studio](https://aistudio.google.com/app/apikey) |
+| OpenAI | `https://api.openai.com/v1` (`OPENAI_BASE_URL`) | `OPENAI_API_KEY` | `OPENAI_MODEL` | `OPENAI_TIMEOUT` | [OpenAI API keys](https://platform.openai.com/api-keys) |
+| OpenRouter | `https://openrouter.ai/api/v1` (`OPENROUTER_BASE_URL`) | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL` | `OPENROUTER_TIMEOUT` | [OpenRouter keys](https://openrouter.ai/keys) |
+
+The API base URLs are configured by default. Each enabled provider also needs its API key and a model ID in environment variables; the app deliberately does not assume model IDs remain current. For local debugging, set `AI_MATCH_DEBUG_LOGGING=true` to log the provider/model, HTTP status, parsed percentage, confidence and short response reason. It does not log prompts, credentials or user identifiers. Set the key and model values in your local process environment or `.env` properties file, then restart Spring Boot. For example, provide `GROQ_API_KEY` and `GROQ_MODEL`, and/or `GEMINI_API_KEY` and `GEMINI_MODEL`; your existing API keys are not enough until a model ID is configured too.
+
+To add another provider, add its environment-backed settings to `application.properties`, add it to `features.ai-match.providers`, and configure a named `OpenAiCompatibleClient` in `MatchProviderChain`. Providers missing a key or model are skipped. At startup, the active provider names are logged; if none are configured, the app warns that predictions are heuristic-only.
 
 If `TMDB_API_KEY` is not set, metadata calls fall back to TVMaze where possible.
 

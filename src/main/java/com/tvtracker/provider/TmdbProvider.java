@@ -97,6 +97,7 @@ public class TmdbProvider implements MetadataProvider {
             movie.tmdbId = tmdbId;
             movie.title = textOrNull(root.path("title"));
             movie.overview = textOrNull(root.path("overview"));
+            movie.matchGenres = names(root.path("genres"));
             movie.releaseDate = textOrNull(root.path("release_date"));
             int runtime = root.path("runtime").asInt(0);
             movie.runtime = runtime > 0 ? runtime : null;
@@ -172,6 +173,9 @@ public class TmdbProvider implements MetadataProvider {
             show.tmdbId = tmdbId;
             show.title = root.path("name").asText();
             show.overview = root.path("overview").asText();
+            show.matchGenres = names(root.path("genres"));
+            show.matchCreators = names(root.path("created_by"));
+            show.matchNetworks = names(root.path("networks"));
             String firstAir = root.path("first_air_date").asText(null);
             if (firstAir != null && firstAir.length() >= 4) {
                 try { show.firstAirYear = Integer.parseInt(firstAir.substring(0, 4)); } catch (Exception ignored) {}
@@ -365,5 +369,16 @@ public class TmdbProvider implements MetadataProvider {
         }
         String value = node.asText();
         return value.isBlank() ? null : value;
+    }
+
+    private static List<String> names(JsonNode nodes) {
+        List<String> names = new ArrayList<>();
+        if (nodes != null && nodes.isArray()) {
+            for (JsonNode node : nodes) {
+                String name = textOrNull(node.path("name"));
+                if (name != null) names.add(name);
+            }
+        }
+        return names;
     }
 }

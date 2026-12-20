@@ -1,6 +1,7 @@
 package com.tvtracker.model;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
 import java.time.Instant;
@@ -26,6 +27,7 @@ public class MovieEntry {
     public MovieStatus status = MovieStatus.PLANNED;
     public String watchedDate;
     public Instant lastRefreshedAt;
+    @JsonIgnore public List<String> matchGenres = new ArrayList<>();
 
     public MovieEntry() {}
 

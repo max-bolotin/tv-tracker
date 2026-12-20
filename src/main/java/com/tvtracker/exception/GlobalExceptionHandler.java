@@ -11,6 +11,13 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    @ExceptionHandler(FeatureNotAvailableException.class)
+    public ResponseEntity<Map<String, Object>> handleFeatureNotAvailable(FeatureNotAvailableException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .body(Map.of("code", "FEATURE_NOT_AVAILABLE", "error", ex.getMessage(), "timestamp", Instant.now().toString()));
+    }
+
     @ExceptionHandler(ShowNotFoundException.class)
     public ResponseEntity<Map<String, Object>> handleNotFound(ShowNotFoundException ex) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND).contentType(org.springframework.http.MediaType.APPLICATION_JSON).body(errorBody(ex.getMessage()));

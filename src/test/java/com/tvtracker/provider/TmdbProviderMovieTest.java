@@ -75,6 +75,7 @@ class TmdbProviderMovieTest {
                   "release_date":"",
                   "runtime":0,
                   "poster_path":"/poster.jpg",
+                  "genres":[{"id":878,"name":"Science Fiction"}],
                   "external_ids":{"imdb_id":"tt0000042"},
                   "credits":{"cast":[
                     {"id":1,"name":"Actor One","profile_path":"/actor.jpg"},
@@ -95,6 +96,7 @@ class TmdbProviderMovieTest {
         assertEquals(42L, movie.tmdbId);
         assertEquals("Example Film", movie.title);
         assertEquals("A synopsis", movie.overview);
+        assertEquals(java.util.List.of("Science Fiction"), movie.matchGenres);
         assertNull(movie.releaseDate);
         assertNull(movie.runtime);
         assertEquals("https://images.example/poster.jpg", movie.poster);

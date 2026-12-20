@@ -1,6 +1,7 @@
 package com.tvtracker.model;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
 import java.time.Instant;
@@ -29,6 +30,9 @@ public class TrackedShow {
     public String ratingsUpdatedAt;  // ISO-8601 date string, null if never fetched
     public String ratingLastFetched; // new: alias / per-scheduler marker, ISO-8601, nullable
     public Instant metadataLastRefreshedAt;
+    @JsonIgnore public List<String> matchGenres = new ArrayList<>();
+    @JsonIgnore public List<String> matchCreators = new ArrayList<>();
+    @JsonIgnore public List<String> matchNetworks = new ArrayList<>();
 
     public TrackedShow() {}
 
@@ -51,6 +55,9 @@ public class TrackedShow {
         c.ratingsUpdatedAt = this.ratingsUpdatedAt;
         c.ratingLastFetched = this.ratingLastFetched;
         c.metadataLastRefreshedAt = this.metadataLastRefreshedAt;
+        c.matchGenres = this.matchGenres == null ? new ArrayList<>() : new ArrayList<>(this.matchGenres);
+        c.matchCreators = this.matchCreators == null ? new ArrayList<>() : new ArrayList<>(this.matchCreators);
+        c.matchNetworks = this.matchNetworks == null ? new ArrayList<>() : new ArrayList<>(this.matchNetworks);
         c.cast = new ArrayList<>();
         if (this.cast != null) {
             for (Actor actor : this.cast) {

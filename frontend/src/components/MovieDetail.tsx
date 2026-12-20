@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { MovieEntry, MoviePreview } from '../types';
 import { formatMovieReleaseDate } from '../utils/formatMovieReleaseDate';
+import { MatchPanel } from './MatchPanel';
 
 interface Props {
   movie: MovieEntry | MoviePreview;
@@ -144,6 +145,9 @@ export function MovieDetail({
               )}
             </div>
             {error && <p className="movie-error" role="alert">{error}</p>}
+            {movie.personalRating == null && movie.status !== 'WATCHED' && (
+              <MatchPanel tmdbId={movie.tmdbId} mediaType="movie" eligible />
+            )}
             {movie.cast && movie.cast.length > 0 && (
               <div className="cast-section" aria-label="Cast members">
                 <div className="cast-row">
