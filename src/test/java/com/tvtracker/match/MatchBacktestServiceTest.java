@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -94,6 +95,52 @@ class MatchBacktestServiceTest {
         assertThat(result.candidatesAvailable()).isEqualTo(4);
         verify(matchService, org.mockito.Mockito.times(2))
                 .predictForBacktest(eq("test-user"), any(TasteProfile.class), any(MatchCandidate.class));
+    }
+
+    @Test
+    void retriesTheSameRateLimitedTitleAfterCooldownInsteadOfRecordingHeuristic() throws Exception {
+        MatchService matchService = mock(MatchService.class);
+        AtomicInteger cooldownChecks = new AtomicInteger();
+        OpenAiCompatibleClient cooldown = cooldownClient(() -> cooldownChecks.incrementAndGet() > 1);
+        AtomicInteger predictions = new AtomicInteger();
+        when(matchService.predictForBacktest(eq("test-user"), any(TasteProfile.class), any(MatchCandidate.class)))
+                .thenAnswer(invocation -> predictions.getAndIncrement() == 0
+                        ? new MatchService.BacktestPrediction(40, "HEURISTIC", 40, null, List.of(cooldown))
+                        : new MatchService.BacktestPrediction(75, "LLM", 50, 80));
+        MatchBacktestService service = new MatchBacktestService(
+                showStorage, movieStorage, tasteProfileService, matchService, 7.0);
+
+        MatchBacktestService.BacktestResult result = service.run("test-user", 1, 10);
+
+        assertThat(predictions).hasValue(2);
+        assertThat(result.predictions()).hasSize(1);
+        assertThat(result.predictions().getFirst().source()).isEqualTo("LLM");
+        assertThat(result.predictions().getFirst().llmPercent()).isEqualTo(80);
+        assertThat(result.abortedForRateLimits()).isFalse();
+    }
+
+    @Test
+    void abortsAfterTwoCooldownRetriesWithoutAddingHeuristicRow() throws Exception {
+        MatchService matchService = mock(MatchService.class);
+        AtomicInteger cooldownChecks = new AtomicInteger();
+        OpenAiCompatibleClient cooldown = cooldownClient(() -> {
+            int check = cooldownChecks.incrementAndGet();
+            return check == 2 || check == 4;
+        });
+        AtomicInteger predictions = new AtomicInteger();
+        when(matchService.predictForBacktest(eq("test-user"), any(TasteProfile.class), any(MatchCandidate.class)))
+                .thenAnswer(invocation -> {
+                    predictions.incrementAndGet();
+                    return new MatchService.BacktestPrediction(40, "HEURISTIC", 40, null, List.of(cooldown));
+                });
+        MatchBacktestService service = new MatchBacktestService(
+                showStorage, movieStorage, tasteProfileService, matchService, 7.0);
+
+        MatchBacktestService.BacktestResult result = service.run("test-user", 1, 10);
+
+        assertThat(predictions).hasValue(3);
+        assertThat(result.predictions()).isEmpty();
+        assertThat(result.abortedForRateLimits()).isTrue();
     }
 
     @Test
@@ -221,5 +268,15 @@ class MatchBacktestServiceTest {
 
     private static MatchService.BacktestPrediction result(int percent) {
         return new MatchService.BacktestPrediction(percent, "LLM", percent, percent);
+    }
+
+    private static OpenAiCompatibleClient cooldownClient(java.util.function.BooleanSupplier available) {
+        return new OpenAiCompatibleClient("retry-test", "", "", "", Duration.ofSeconds(1),
+                Duration.ZERO, new ObjectMapper(), java.net.http.HttpClient.newHttpClient()) {
+            @Override
+            public boolean available(Instant now) {
+                return available.getAsBoolean();
+            }
+        };
     }
 }

@@ -260,6 +260,10 @@ public class MatchService {
             return new BacktestPrediction(result.percent(), result.source(), heuristic.percent(), null);
         }
 
+        List<OpenAiCompatibleClient> clients = backtestProviderClients(userId);
+        java.util.IdentityHashMap<OpenAiCompatibleClient, OpenAiCompatibleClient.ProviderFailure> failuresBefore =
+                new java.util.IdentityHashMap<>();
+        clients.forEach(client -> failuresBefore.put(client, client.lastFailure()));
         JudgmentOutcome outcome;
         try {
             outcome = judge(userId, profile, candidate);
@@ -269,17 +273,46 @@ public class MatchService {
         }
         if (outcome.judgment() == null) {
             MatchScoreResult result = heuristicResult(heuristic, null, false, now, outcome.warning());
-            return new BacktestPrediction(result.percent(), result.source(), heuristic.percent(), null);
+            List<OpenAiCompatibleClient> retryableProviders = clients.stream()
+                    .filter(client -> client.lastFailure() != failuresBefore.get(client))
+                    .filter(client -> {
+                        OpenAiCompatibleClient.ProviderFailure failure = client.lastFailure();
+                        return failure != null && (failure.httpStatus() == 429 || failure.httpStatus() == 503);
+                    })
+                    .toList();
+            return new BacktestPrediction(result.percent(), result.source(), heuristic.percent(), null,
+                    retryableProviders);
         }
 
         ProviderJudgment judgment = outcome.judgment();
         MatchJudgmentParser.ParsedJudgment response = judgment.parsed();
         int percent = clamp((int) Math.round(
                 heuristic.percent() * heuristicWeight + response.percent() * llmWeight));
-        return new BacktestPrediction(percent, "LLM", heuristic.percent(), response.percent());
+        return new BacktestPrediction(percent, "LLM", heuristic.percent(), response.percent(), List.of());
     }
 
-    public record BacktestPrediction(int percent, String source, int heuristicPercent, Integer llmPercent) {}
+    private List<OpenAiCompatibleClient> backtestProviderClients(String userId) throws IOException {
+        List<OpenAiCompatibleClient> clients = new java.util.ArrayList<>();
+        providerChain.judgmentProviders().stream()
+                .filter(OpenAiCompatibleClient.class::isInstance)
+                .map(OpenAiCompatibleClient.class::cast)
+                .forEach(clients::add);
+        userProviderSettings.providerFor(userId).ifPresent(client -> {
+            if (!clients.contains(client)) clients.add(client);
+        });
+        return clients;
+    }
+
+    public record BacktestPrediction(int percent, String source, int heuristicPercent, Integer llmPercent,
+                                     List<OpenAiCompatibleClient> retryableProviders) {
+        public BacktestPrediction {
+            retryableProviders = List.copyOf(retryableProviders);
+        }
+
+        public BacktestPrediction(int percent, String source, int heuristicPercent, Integer llmPercent) {
+            this(percent, source, heuristicPercent, llmPercent, List.of());
+        }
+    }
 
     public long rateLimitResponseCount() {
         return providerChain.rateLimitResponseCount();

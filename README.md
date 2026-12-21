@@ -81,7 +81,7 @@ If `TMDB_API_KEY` is not set, metadata calls fall back to TVMaze where possible.
 
 ### AI Match backtest
 
-The backtest runs with isolated storage under `target/ai-match-backtest/`; it does not edit the normal user files. Copy a local user's show JSON into `users/`, the matching movie JSON into `movies/`, and optionally `title-dossiers.json` into `users/`. For example:
+The backtest runs with isolated storage under `target/ai-match-backtest/`; it does not edit the normal user files. Copy a local user's show JSON into `users/`, the matching movie JSON into `movies/`, and optionally `title-dossiers.json` into `users/`. `features.ai-match.backtest.delay` (environment variable `AI_MATCH_BACKTEST_DELAY`, default `PT0S`) inserts a pause between completed titles. Rate-limited predictions wait for the provider cooldown and retry the same title up to two times; if it remains rate-limited, the run aborts without adding a heuristic row for that title. For example:
 
 ```powershell
 Copy-Item .\data\users\<user-id>.json .\target\ai-match-backtest\users\<user-id>.json

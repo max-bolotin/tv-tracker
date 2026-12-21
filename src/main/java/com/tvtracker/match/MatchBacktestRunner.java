@@ -80,7 +80,7 @@ public class MatchBacktestRunner implements ApplicationRunner, ApplicationContex
                         String.format(Locale.ROOT, "%.4f", blend.brierScore()));
             }
             if (result.abortedForRateLimits()) {
-                log.warn("AI Match backtest stopped after repeated HTTP 429 responses.");
+                log.warn("AI Match backtest stopped after provider cooldown retries or the rate-limit response limit.");
             }
         } finally {
             if (applicationContext != null) applicationContext.close();

@@ -4,10 +4,15 @@ import com.tvtracker.model.MovieEntry;
 import com.tvtracker.model.TrackedShow;
 import com.tvtracker.storage.JsonStorageService;
 import com.tvtracker.storage.MovieStorageService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -17,21 +22,34 @@ import java.util.Random;
 
 @Service
 public class MatchBacktestService {
+    private static final Logger log = LoggerFactory.getLogger(MatchBacktestService.class);
     private static final List<Double> HEURISTIC_BLEND_WEIGHTS = List.of(0.0, 0.15, 0.4, 1.0);
+    private static final int MAX_RATE_LIMIT_RETRIES = 2;
+    private static final long COOLDOWN_POLL_MILLIS = 100;
     private final JsonStorageService showStorage;
     private final MovieStorageService movieStorage;
     private final TasteProfileService tasteProfileService;
     private final MatchService matchService;
     private final double likedThreshold;
+    private final Duration titleDelay;
 
     public MatchBacktestService(JsonStorageService showStorage, MovieStorageService movieStorage,
                                 TasteProfileService tasteProfileService, MatchService matchService,
                                 @Value("${features.ai-match.liked-threshold:7.0}") double likedThreshold) {
+        this(showStorage, movieStorage, tasteProfileService, matchService, likedThreshold, Duration.ZERO);
+    }
+
+    @Autowired
+    public MatchBacktestService(JsonStorageService showStorage, MovieStorageService movieStorage,
+                                TasteProfileService tasteProfileService, MatchService matchService,
+                                @Value("${features.ai-match.liked-threshold:7.0}") double likedThreshold,
+                                @Value("${features.ai-match.backtest.delay:PT0S}") Duration titleDelay) {
         this.showStorage = showStorage;
         this.movieStorage = movieStorage;
         this.tasteProfileService = tasteProfileService;
         this.matchService = matchService;
         this.likedThreshold = likedThreshold;
+        this.titleDelay = titleDelay;
     }
 
     public BacktestResult run(String userId, int limit, int maxRateLimitResponses) throws IOException {
@@ -60,22 +78,46 @@ public class MatchBacktestService {
         long initialRateLimits = matchService.rateLimitResponseCount();
         boolean abortedForRateLimits = false;
         java.util.ArrayList<Prediction> predictions = new java.util.ArrayList<>();
-        for (TasteProfile.RatedTitle ratedTitle : candidates) {
+        for (int candidateIndex = 0; candidateIndex < candidates.size(); candidateIndex++) {
+            TasteProfile.RatedTitle ratedTitle = candidates.get(candidateIndex);
             TasteProfile leaveOneOut = tasteProfileService.build(
                     withoutShow(shows, ratedTitle), withoutMovie(movies, ratedTitle));
             MatchCandidate candidate = candidate(ratedTitle);
-            MatchService.BacktestPrediction result =
-                    matchService.predictForBacktest(userId, leaveOneOut, candidate);
+            MatchService.BacktestPrediction result = null;
+            boolean retryLimitReached = false;
+            for (int retry = 0; retry <= MAX_RATE_LIMIT_RETRIES; retry++) {
+                result = matchService.predictForBacktest(userId, leaveOneOut, candidate);
+                if (result.retryableProviders().isEmpty()) break;
+                if (retry == MAX_RATE_LIMIT_RETRIES) {
+                    retryLimitReached = true;
+                    log.warn("AI Match backtest exhausted retries for title=\"{}\" progress={}/{}",
+                            ratedTitle.title(), predictions.size(), candidates.size());
+                    break;
+                }
+                log.warn("AI Match backtest rate-limited for title=\"{}\"; retry {}/{} after provider cooldown "
+                                + "progress={}/{}",
+                        ratedTitle.title(), retry + 1, MAX_RATE_LIMIT_RETRIES,
+                        predictions.size(), candidates.size());
+                awaitCooldowns(result.retryableProviders());
+            }
+            if (retryLimitReached) {
+                abortedForRateLimits = true;
+                break;
+            }
+            if (result == null) throw new IllegalStateException("Backtest prediction was not produced");
             boolean actualLiked = ratedTitle.rating() >= likedThreshold;
             double baselineProbability = likedShare(leaveOneOut);
             predictions.add(new Prediction(ratedTitle.title(), ratedTitle.mediaType(), ratedTitle.year(),
                     ratedTitle.rating(), actualLiked, result.percent(), result.heuristicPercent(),
                     result.llmPercent(), baselineProbability, result.source()));
 
+            log.info("AI Match backtest progress {}/{} title=\"{}\"",
+                    predictions.size(), candidates.size(), ratedTitle.title());
             if (matchService.rateLimitResponseCount() - initialRateLimits >= maxRateLimitResponses) {
                 abortedForRateLimits = true;
                 break;
             }
+            if (candidateIndex + 1 < candidates.size()) sleep(titleDelay);
         }
 
         predictions.sort(Comparator.comparing((Prediction prediction) -> safe(prediction.title()))
@@ -83,6 +125,24 @@ public class MatchBacktestService {
                 .thenComparing(prediction -> prediction.year() == null ? 0 : prediction.year()));
         return summarize(predictions, limit, allCandidates.size(), abortedForRateLimits,
                 matchService.rateLimitResponseCount() - initialRateLimits);
+    }
+
+    private static void awaitCooldowns(List<OpenAiCompatibleClient> providers) throws IOException {
+        while (providers.stream().anyMatch(provider -> !provider.available(Instant.now()))) {
+            sleep(Duration.ofMillis(COOLDOWN_POLL_MILLIS));
+        }
+    }
+
+    private static void sleep(Duration duration) throws IOException {
+        if (duration.isZero() || duration.isNegative()) return;
+        try {
+            long millis = duration.toMillis();
+            int nanos = duration.minusMillis(millis).getNano();
+            Thread.sleep(millis, nanos);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IOException("AI Match backtest interrupted while waiting", e);
+        }
     }
 
     private static List<TrackedShow> withoutShow(List<TrackedShow> shows, TasteProfile.RatedTitle candidate) {
