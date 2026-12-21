@@ -8,5 +8,11 @@ public record MatchCacheEntry(
         String showId,
         String profileHash,
         MatchScoreResult result,
-        Instant expiresAt
-) {}
+        Instant expiresAt,
+        MatchAnalysis analysis
+) {
+    public MatchCacheEntry(String key, String userId, String showId, String profileHash,
+                           MatchScoreResult result, Instant expiresAt) {
+        this(key, userId, showId, profileHash, result, expiresAt, null);
+    }
+}

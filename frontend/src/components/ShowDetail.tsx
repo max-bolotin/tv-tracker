@@ -17,6 +17,7 @@ interface Props {
   onTrack?: () => Promise<TrackedShow | undefined>;
   // Optional handler to untrack (delete) the show when viewing in My Shows context
   onUntrack?: () => Promise<void> | (() => void);
+  onAddOwnProvider?: () => void;
 }
 
 const TODAY = new Date().toISOString().slice(0, 10);
@@ -90,7 +91,7 @@ function applyAllWatched(show: TrackedShow, watched: boolean): TrackedShow {
 }
 
 export function ShowDetail(props: Props) {
-  const { show: initialShow, onClose, onUpdate, onBeforeWrite, onToggleEpisode, onToggleSeason, onToggleAllWatched, onUpdateStatus, onTrack, onUntrack } = props;
+  const { show: initialShow, onClose, onUpdate, onBeforeWrite, onToggleEpisode, onToggleSeason, onToggleAllWatched, onUpdateStatus, onTrack, onUntrack, onAddOwnProvider } = props;
   const [show, setShow] = useState(initialShow);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [ratingModalOpen, setRatingModalOpen] = useState(false);
@@ -345,7 +346,7 @@ export function ShowDetail(props: Props) {
               )}
             </div>
             {show.personalRating == null && show.watchStatus === 'NOT_WATCHED' && (
-              <MatchPanel tmdbId={show.tmdbId} mediaType="tv" eligible />
+              <MatchPanel tmdbId={show.tmdbId} mediaType="tv" eligible onAddOwnProvider={onAddOwnProvider} />
             )}
           </div>
         </div>

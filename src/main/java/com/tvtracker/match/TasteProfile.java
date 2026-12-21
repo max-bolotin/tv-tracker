@@ -30,9 +30,17 @@ public record TasteProfile(
     }
 
     public record RatedTitle(String title, String mediaType, Integer year, double rating,
-                             String imdbRating, List<String> cast) {
+                             String imdbRating, List<String> cast, Long tmdbId,
+                             List<String> genres, List<String> keywords, String overview) {
         public RatedTitle {
             cast = cast == null ? List.of() : List.copyOf(cast);
+            genres = genres == null ? List.of() : List.copyOf(genres);
+            keywords = keywords == null ? List.of() : List.copyOf(keywords);
+        }
+
+        public RatedTitle(String title, String mediaType, Integer year, double rating,
+                          String imdbRating, List<String> cast) {
+            this(title, mediaType, year, rating, imdbRating, cast, null, List.of(), List.of(), null);
         }
     }
 }

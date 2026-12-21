@@ -26,7 +26,8 @@ public class TasteProfileService {
                             show.firstAirYear, null, null, null,
                             names(show.cast), null));
                     ratedTitles.add(new TasteProfile.RatedTitle(show.title, "TV", show.firstAirYear,
-                            show.personalRating, show.imdbRating, displayNames(show.cast)));
+                            show.personalRating, show.imdbRating, displayNames(show.cast), show.tmdbId,
+                            safeList(show.matchGenres), List.of(), show.overview));
                 }
             }
         }
@@ -40,7 +41,8 @@ public class TasteProfileService {
                     rated.add(new RatedItem(movie.personalRating, movie.imdbRating, year,
                             null, null, null, names(movie.cast), null));
                     ratedTitles.add(new TasteProfile.RatedTitle(movie.title, "movie", year,
-                            movie.personalRating, movie.imdbRating, displayNames(movie.cast)));
+                            movie.personalRating, movie.imdbRating, displayNames(movie.cast), movie.tmdbId,
+                            safeList(movie.matchGenres), List.of(), movie.overview));
                 }
             }
         }
@@ -94,6 +96,11 @@ public class TasteProfileService {
         if (cast == null) return List.of();
         return cast.stream().filter(actor -> actor != null && actor.name != null)
                 .map(actor -> actor.name.trim()).filter(value -> !value.isBlank()).limit(5).toList();
+    }
+
+    private static List<String> safeList(List<String> values) {
+        return values == null ? List.of() : values.stream().filter(value -> value != null && !value.isBlank())
+                .toList();
     }
 
     private record RatedItem(double rating, String imdbRating, Integer year,

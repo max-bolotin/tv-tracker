@@ -12,6 +12,7 @@ import {ThemeSwitcher} from '../components/ThemeSwitcher';
 import {useMobileMenu} from '../hooks/useMobileMenu';
 import {MovieLibrary} from '../components/MovieLibrary';
 import {MovieDetail} from '../components/MovieDetail';
+import {AiProviderSettingsPage} from '../components/AiProviderSettingsPage';
 import {trackedForResult} from '../utils/trackedShowMatcher';
 import * as React from "react";
 
@@ -63,6 +64,7 @@ export function Dashboard() {
   const MIN_POPULAR = 20;
   const [selected, setSelected] = useState<TrackedShow | null>(null);
   const [selectedMovie, setSelectedMovie] = useState<MovieEntry | MoviePreview | null>(null);
+  const [aiProviderSettingsOpen, setAiProviderSettingsOpen] = useState(false);
   const [preview, setPreview] = useState<ShowSearchResult | null>(null);
   const searchResultsOpen = useRef(false);
   const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
@@ -707,6 +709,10 @@ export function Dashboard() {
     onRefresh: handleRefreshShow
   };
 
+  if (aiProviderSettingsOpen) {
+    return <AiProviderSettingsPage onBack={() => setAiProviderSettingsOpen(false)} />;
+  }
+
   if ((tab as any) === 'POPULAR') {
     return (
         <div className="dashboard" onTouchStart={handleGridTouchStart} onTouchEnd={handleGridTouchEnd}>
@@ -819,6 +825,7 @@ export function Dashboard() {
                   onUpdate={handleUpdate}
                   onBeforeWrite={handleBeforeWrite}
                   onUntrack={currentUser ? () => handleDelete(selected.id) : undefined}
+                  onAddOwnProvider={() => setAiProviderSettingsOpen(true)}
               />
           )}
 
@@ -829,6 +836,7 @@ export function Dashboard() {
                   onTrack={handleAdd}
                   trackedShow={trackedForResult(preview, allShows)}
                   onUpdate={handleUpdate}
+                  onAddOwnProvider={() => setAiProviderSettingsOpen(true)}
               />
           )}
 
@@ -942,6 +950,7 @@ export function Dashboard() {
                   onUpdate={handleUpdate}
                   onBeforeWrite={handleBeforeWrite}
                   onUntrack={currentUser ? () => handleDelete(selected.id) : undefined}
+                  onAddOwnProvider={() => setAiProviderSettingsOpen(true)}
               />
           )}
 
@@ -952,6 +961,7 @@ export function Dashboard() {
                   onTrack={handleAdd}
                   trackedShow={trackedForResult(preview, allShows)}
                   onUpdate={handleUpdate}
+                  onAddOwnProvider={() => setAiProviderSettingsOpen(true)}
               />
           )}
 
@@ -1076,6 +1086,7 @@ export function Dashboard() {
                 onUpdate={handleUpdate}
                 onBeforeWrite={handleBeforeWrite}
                 onUntrack={currentUser ? () => handleDelete(selected.id) : undefined}
+                onAddOwnProvider={() => setAiProviderSettingsOpen(true)}
             />
         )}
 
@@ -1094,6 +1105,7 @@ export function Dashboard() {
                 tmdbId: selectedMovie.tmdbId,
                 title: selectedMovie.title,
               })}
+              onAddOwnProvider={() => setAiProviderSettingsOpen(true)}
             />
         )}
 
@@ -1104,6 +1116,7 @@ export function Dashboard() {
                 onTrack={handleAdd}
                 trackedShow={trackedForResult(preview, allShows)}
                 onUpdate={handleUpdate}
+                onAddOwnProvider={() => setAiProviderSettingsOpen(true)}
             />
         )}
 

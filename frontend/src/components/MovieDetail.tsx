@@ -11,6 +11,7 @@ interface Props {
   onDelete: () => void;
   tracked?: boolean;
   onTrack?: () => Promise<MovieEntry | undefined>;
+  onAddOwnProvider?: () => void;
 }
 
 export function MovieDetail({
@@ -20,6 +21,7 @@ export function MovieDetail({
   onDelete,
   tracked,
   onTrack,
+  onAddOwnProvider,
 }: Props) {
   const [movie, setMovie] = useState<MovieEntry | MoviePreview>(initialMovie);
   const [isTracked, setIsTracked] = useState(tracked ?? Boolean(initialMovie.id));
@@ -146,7 +148,7 @@ export function MovieDetail({
             </div>
             {error && <p className="movie-error" role="alert">{error}</p>}
             {movie.personalRating == null && movie.status !== 'WATCHED' && (
-              <MatchPanel tmdbId={movie.tmdbId} mediaType="movie" eligible />
+              <MatchPanel tmdbId={movie.tmdbId} mediaType="movie" eligible onAddOwnProvider={onAddOwnProvider} />
             )}
             {movie.cast && movie.cast.length > 0 && (
               <div className="cast-section" aria-label="Cast members">

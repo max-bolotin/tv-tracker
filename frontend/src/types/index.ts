@@ -99,4 +99,30 @@ export interface MatchScoreResult {
   computedAt: string;
   ratingCount?: number | null;
   requiredRatings?: number | null;
+  providerWarning?: string | null;
+}
+
+export interface AiProviderOption {
+  id: string;
+  label: string;
+}
+
+export interface AiProviderSettings {
+  provider: string | null;
+  model: string | null;
+  apiKeyConfigured: boolean;
+  lastTestValid: boolean | null;
+  lastTestMessage: string | null;
+  lastTestedAt: string | null;
+}
+
+export interface AiProviderSettingsPageData {
+  providers: AiProviderOption[];
+  settings: AiProviderSettings;
+}
+
+export interface AiProviderSettingsSaveResult {
+  settings: AiProviderSettings;
+  valid: boolean;
+  message: string;
 }

@@ -12,11 +12,19 @@ public record MatchScoreResult(
         boolean cached,
         Instant computedAt,
         Integer ratingCount,
-        Integer requiredRatings
+        Integer requiredRatings,
+        String providerWarning
 ) {
     public MatchScoreResult(int percent, String verdict, String confidence, String reason,
                             String source, String provider, boolean cached, Instant computedAt) {
-        this(percent, verdict, confidence, reason, source, provider, cached, computedAt, null, null);
+        this(percent, verdict, confidence, reason, source, provider, cached, computedAt, null, null, null);
+    }
+
+    public MatchScoreResult(int percent, String verdict, String confidence, String reason,
+                            String source, String provider, boolean cached, Instant computedAt,
+                            Integer ratingCount, Integer requiredRatings) {
+        this(percent, verdict, confidence, reason, source, provider, cached, computedAt,
+                ratingCount, requiredRatings, null);
     }
 
     public static String verdictFor(int percent) {

@@ -1,4 +1,4 @@
-import type { CurrentUser, MovieEntry, MoviePreview, MovieSearchResult, TrackedShow, ShowSearchResult, WatchStatus, MovieStatus, MatchScoreResult } from '../types';
+import type { AiProviderSettingsPageData, AiProviderSettingsSaveResult, CurrentUser, MovieEntry, MoviePreview, MovieSearchResult, TrackedShow, ShowSearchResult, WatchStatus, MovieStatus, MatchScoreResult } from '../types';
 
 const BASE = '/api';
 
@@ -155,6 +155,17 @@ export const api = {
       method: 'POST',
       signal,
     }),
+
+  getAiProviderSettings: () => req<AiProviderSettingsPageData>('/ai-provider-settings'),
+
+  saveAiProviderSettings: (settings: { provider: string; model: string; apiKey: string }) =>
+    req<AiProviderSettingsSaveResult>('/ai-provider-settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings),
+    }),
+
+  clearAiProviderSettings: () => req<void>('/ai-provider-settings', { method: 'DELETE' }),
 
   refreshShow: (id: string, force = false) =>
     req<TrackedShow>(`/shows/${id}/refresh${force ? '?force=true' : ''}`, { method: 'POST' }),

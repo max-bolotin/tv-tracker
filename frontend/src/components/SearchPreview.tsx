@@ -9,8 +9,9 @@ interface Props {
   onTrack: (result: ShowSearchResult) => Promise<TrackedShow | undefined>; // create & add to tracked list; returns created show
   trackedShow?: TrackedShow | null; // existing tracked show if any
   onUpdate?: (updated: TrackedShow) => void; // notify parent about updates
+  onAddOwnProvider?: () => void;
 }
-export function SearchPreview({ result, onClose, onTrack, trackedShow, onUpdate }: Props) {
+export function SearchPreview({ result, onClose, onTrack, trackedShow, onUpdate, onAddOwnProvider }: Props) {
   const [loading, setLoading] = useState(false);
   const [show, setShow] = useState<TrackedShow | null>(trackedShow || null);
 
@@ -68,6 +69,7 @@ export function SearchPreview({ result, onClose, onTrack, trackedShow, onUpdate 
       onToggleAllWatched={onToggleAll}
       onUpdateStatus={onUpdateStatus}
       onTrack={onTrack ? () => onTrack(result) : undefined}
+      onAddOwnProvider={onAddOwnProvider}
     />
   );
 }

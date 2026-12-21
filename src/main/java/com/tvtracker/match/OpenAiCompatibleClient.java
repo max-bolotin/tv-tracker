@@ -13,12 +13,15 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 @Component
-public class OpenAiCompatibleClient implements MatchScoreProvider {
+public class OpenAiCompatibleClient implements MatchScoreProvider, DossierTextProvider {
     private static final Logger log = LoggerFactory.getLogger(OpenAiCompatibleClient.class);
     private final String name;
     private final String baseUrl;
@@ -30,6 +33,13 @@ public class OpenAiCompatibleClient implements MatchScoreProvider {
     private volatile java.time.Instant cooldownUntil = java.time.Instant.EPOCH;
     private final Duration defaultCooldown;
     private final boolean logProviderResponses;
+    private final int maxCompletionTokens;
+    private final int maxInputTokens;
+    private final int maxReasonWords;
+    private final Map<String, Object> extraRequestParams;
+    private final java.util.concurrent.atomic.AtomicLong rateLimitResponseCount =
+            new java.util.concurrent.atomic.AtomicLong();
+    private volatile ProviderFailure lastFailure;
 
     @Autowired
     public OpenAiCompatibleClient(ObjectMapper mapper,
@@ -39,7 +49,11 @@ public class OpenAiCompatibleClient implements MatchScoreProvider {
                                   @Value("${features.ai-match.model:}") String model,
                                   @Value("${features.ai-match.timeout:PT20S}") Duration timeout,
                                   @Value("${features.ai-match.cooldown:PT10M}") Duration defaultCooldown,
-                                  @Value("${features.ai-match.debug-logging:false}") boolean logProviderResponses) {
+                                  @Value("${features.ai-match.debug-logging:false}") boolean logProviderResponses,
+                                  @Value("${features.ai-match.max-reason-words:45}") int maxReasonWords,
+                                  @Value("${features.ai-match.max-completion-tokens:2500}") int maxCompletionTokens,
+                                  @Value("${features.ai-match.max-input-tokens:5000}") int maxInputTokens,
+                                  @Value("${features.ai-match.request-params:}") String extraRequestParams) {
         this.name = name == null || name.isBlank() ? "openai-compatible" : name;
         this.baseUrl = baseUrl;
         this.apiKey = apiKey;
@@ -49,25 +63,41 @@ public class OpenAiCompatibleClient implements MatchScoreProvider {
         this.mapper = mapper;
         this.http = HttpClient.newBuilder().connectTimeout(timeout).build();
         this.logProviderResponses = logProviderResponses;
+        this.maxReasonWords = maxReasonWords;
+        this.maxCompletionTokens = maxCompletionTokens;
+        this.maxInputTokens = maxInputTokens;
+        this.extraRequestParams = parseRequestParams(extraRequestParams);
     }
 
     public OpenAiCompatibleClient(String name, String baseUrl, String apiKey, String model,
                                   Duration timeout, Duration defaultCooldown, ObjectMapper mapper,
                                   HttpClient http) {
-        this.name = name;
-        this.baseUrl = baseUrl;
-        this.apiKey = apiKey;
-        this.model = model;
-        this.timeout = timeout;
-        this.defaultCooldown = defaultCooldown;
-        this.mapper = mapper;
-        this.http = http;
-        this.logProviderResponses = false;
+        this(name, baseUrl, apiKey, model, timeout, defaultCooldown, mapper, http, false,
+                2500, 5000, 45, Map.of());
     }
 
     public OpenAiCompatibleClient(String name, String baseUrl, String apiKey, String model,
                                   Duration timeout, Duration defaultCooldown, ObjectMapper mapper,
                                   HttpClient http, boolean logProviderResponses) {
+        this(name, baseUrl, apiKey, model, timeout, defaultCooldown, mapper, http,
+                logProviderResponses, 2500, 5000, 45, Map.of());
+    }
+
+    public OpenAiCompatibleClient(String name, String baseUrl, String apiKey, String model,
+                                  Duration timeout, Duration defaultCooldown, ObjectMapper mapper,
+                                  HttpClient http, boolean logProviderResponses,
+                                  int maxCompletionTokens, int maxInputTokens, int maxReasonWords,
+                                  String extraRequestParams) {
+        this(name, baseUrl, apiKey, model, timeout, defaultCooldown, mapper, http,
+                logProviderResponses, maxCompletionTokens, maxInputTokens, maxReasonWords,
+                parseRequestParams(extraRequestParams));
+    }
+
+    public OpenAiCompatibleClient(String name, String baseUrl, String apiKey, String model,
+                                  Duration timeout, Duration defaultCooldown, ObjectMapper mapper,
+                                  HttpClient http, boolean logProviderResponses,
+                                  int maxCompletionTokens, int maxInputTokens, int maxReasonWords,
+                                  Map<String, Object> extraRequestParams) {
         this.name = name;
         this.baseUrl = baseUrl;
         this.apiKey = apiKey;
@@ -77,9 +107,125 @@ public class OpenAiCompatibleClient implements MatchScoreProvider {
         this.mapper = mapper;
         this.http = http;
         this.logProviderResponses = logProviderResponses;
+        this.maxCompletionTokens = maxCompletionTokens;
+        this.maxInputTokens = maxInputTokens;
+        this.maxReasonWords = maxReasonWords;
+        this.extraRequestParams = extraRequestParams == null ? Map.of() : Map.copyOf(extraRequestParams);
     }
 
     @Override public String name() { return name; }
+
+    @Override public long rateLimitResponseCount() { return rateLimitResponseCount.get(); }
+
+    public ProviderFailure lastFailure() { return lastFailure; }
+
+    @Override
+    public int completionTokenBudget(int requested) {
+        return Math.min(requested, maxCompletionTokens);
+    }
+
+    @Override
+    public Optional<ProviderTextResponse> generateText(String systemPrompt, String userMessage, int outputTokens) {
+        lastFailure = null;
+        if (!configured()) {
+            lastFailure = new ProviderFailure(0, "NOT_CONFIGURED");
+            return Optional.empty();
+        }
+        if (isCoolingDown(java.time.Instant.now())) {
+            lastFailure = new ProviderFailure(429, "COOLDOWN");
+            return Optional.empty();
+        }
+        try {
+            boolean groqGptOss = isGroqGptOss();
+            int budget = outputTokens;
+            int maxAttempts = groqGptOss ? 2 : 1;
+            for (int attempt = 0; attempt < maxAttempts; attempt++) {
+                HttpRequest request = HttpRequest.newBuilder()
+                        .uri(URI.create(baseUrl.endsWith("/") ? baseUrl + "chat/completions" : baseUrl + "/chat/completions"))
+                        .timeout(timeout)
+                        .header("Authorization", "Bearer " + apiKey)
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(
+                                requestBody(systemPrompt, userMessage, budget, groqGptOss)))
+                        .build();
+
+                HttpResponse<String> response;
+                try {
+                    response = http.send(request, HttpResponse.BodyHandlers.ofString());
+                } catch (java.net.http.HttpTimeoutException e) {
+                    cooldownUntil = java.time.Instant.now().plus(defaultCooldown);
+                    lastFailure = new ProviderFailure(0, "TIMEOUT");
+                    log.debug("AI match provider {} timed out; cooling down", name);
+                    return Optional.empty();
+                }
+
+                int status = response.statusCode();
+                String rawBody = response.body() == null ? "" : response.body();
+                logRawResponse(rawBody);
+                if (status == 401 || status == 403) {
+                    lastFailure = new ProviderFailure(status, "AUTHENTICATION");
+                    log.debug("AI match provider {} returned HTTP {}; bad key or no access", name, status);
+                    return Optional.empty();
+                }
+                if (status == 413 || status == 429 || status >= 500) {
+                    if (status == 429) rateLimitResponseCount.incrementAndGet();
+                    lastFailure = new ProviderFailure(status, failureCode(rawBody, status));
+                    cooldownUntil = java.time.Instant.now().plus(retryAfter(response, defaultCooldown));
+                    log.debug("AI match provider {} returned HTTP {}; cooling down", name, status);
+                    return Optional.empty();
+                }
+                if (status < 200 || status >= 300) {
+                    lastFailure = new ProviderFailure(status, "HTTP_ERROR");
+                    log.debug("AI match provider {} returned HTTP {}", name, status);
+                    return Optional.empty();
+                }
+
+                JsonNode root;
+                try {
+                    root = mapper.readTree(rawBody);
+                } catch (Exception e) {
+                    lastFailure = new ProviderFailure(status, "INVALID_RESPONSE");
+                    logRejected(status, "unknown", "usage unavailable", "", "JSON_PARSE");
+                    return Optional.empty();
+                }
+                if (root == null || !root.isObject()) {
+                    lastFailure = new ProviderFailure(status, "INVALID_RESPONSE");
+                    logRejected(status, "unknown", "usage unavailable", "", "JSON_PARSE");
+                    return Optional.empty();
+                }
+                String finishReason = root.path("choices").path(0).path("finish_reason").asText("unknown");
+                String usage = usageSummary(root.path("usage"));
+                JsonNode contentNode = root.path("choices").path(0).path("message").path("content");
+                if (contentNode.isMissingNode() || contentNode.isNull()) {
+                    contentNode = root.path("choices").path(0).path("text");
+                }
+                String content = contentNode.isString() ? contentNode.asText() : "";
+                boolean emptyContent = content.isBlank();
+                boolean truncated = "length".equalsIgnoreCase(finishReason)
+                        || (groqGptOss && emptyContent);
+                if ("length".equalsIgnoreCase(finishReason) || emptyContent) {
+                    lastFailure = new ProviderFailure(status,
+                            "length".equalsIgnoreCase(finishReason) ? "TRUNCATED" : "EMPTY_CONTENT");
+                    logRejected(status, finishReason, usage, content,
+                            truncated ? "TRUNCATED" : "EMPTY_CONTENT");
+                    if (truncated && groqGptOss && attempt == 0) {
+                        budget = Math.multiplyExact(budget, 2);
+                        continue;
+                    }
+                    return Optional.empty();
+                }
+                log.debug("AI match provider={} status={} finish_reason={} total_tokens={}",
+                        name, status, finishReason, tokenValue(root.path("usage").path("total_tokens")));
+                lastFailure = null;
+                return Optional.of(new ProviderTextResponse(name, content, status, finishReason, usage));
+            }
+            return Optional.empty();
+        } catch (Exception e) {
+            lastFailure = new ProviderFailure(0, "REQUEST_FAILED");
+            log.debug("AI match provider {} request failed ({})", name, e.getClass().getSimpleName());
+            return Optional.empty();
+        }
+    }
 
     public boolean configured() {
         return apiKey != null && !apiKey.isBlank()
@@ -89,6 +235,15 @@ public class OpenAiCompatibleClient implements MatchScoreProvider {
 
     public boolean isCoolingDown(java.time.Instant now) {
         return cooldownUntil.isAfter(now);
+    }
+
+    @Override
+    public boolean available(java.time.Instant now) {
+        return configured() && !isCoolingDown(now);
+    }
+
+    public int maxInputTokens() {
+        return maxInputTokens;
     }
 
     @Override
@@ -105,64 +260,204 @@ public class OpenAiCompatibleClient implements MatchScoreProvider {
                     The reason must be 2-3 concise sentences in second person, 30-45 words total, naming specific rated titles or evidence.
                     """;
             String user = prompt(profile, candidate);
-            String body = mapper.writeValueAsString(java.util.Map.of(
-                    "model", model,
-                    "temperature", 0.3,
-                    "max_tokens", 320,
-                    "messages", List.of(
-                            java.util.Map.of("role", "system", "content", system),
-                            java.util.Map.of("role", "user", "content", user))));
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(baseUrl.endsWith("/") ? baseUrl + "chat/completions" : baseUrl + "/chat/completions"))
-                    .timeout(timeout)
-                    .header("Authorization", "Bearer " + apiKey)
-                    .header("Content-Type", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofString(body))
-                    .build();
-            log.debug("Sending AI match request to provider={} model={}", name, model);
-            if (logProviderResponses) log.info("AI match request started provider={} model={}", name, model);
-            HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
-            int status = response.statusCode();
-            if (status == 429 || status >= 500) {
-                cooldownUntil = java.time.Instant.now().plus(retryAfter(response, defaultCooldown));
-                log.warn("AI match provider {} returned HTTP {}; cooling down", name, status);
-                return Optional.empty();
-            }
-            if (status < 200 || status >= 300) {
-                log.warn("AI match provider {} returned HTTP {}", name, status);
-                return Optional.empty();
-            }
+            boolean groqGptOss = isGroqGptOss();
+            int budget = maxCompletionTokens;
+            int maxAttempts = groqGptOss ? 2 : 1;
+            for (int attempt = 0; attempt < maxAttempts; attempt++) {
+                HttpRequest request = HttpRequest.newBuilder()
+                        .uri(URI.create(baseUrl.endsWith("/") ? baseUrl + "chat/completions" : baseUrl + "/chat/completions"))
+                        .timeout(timeout)
+                        .header("Authorization", "Bearer " + apiKey)
+                        .header("Content-Type", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofString(requestBody(system, user, budget, groqGptOss)))
+                        .build();
+                log.debug("Sending AI match request to provider={} model={} max_completion_tokens={}",
+                        name, model, budget);
+                if (logProviderResponses) {
+                    log.debug("AI match request started provider={} model={} max_completion_tokens={}",
+                            name, model, budget);
+                }
 
-            JsonNode root = mapper.readTree(response.body());
-            String content = root.path("choices").path(0).path("message").path("content").asText(null);
-            if (content == null) content = root.path("choices").path(0).path("text").asText(null);
-            if (content == null) {
-                log.warn("AI match provider {} returned no message content", name);
-                return Optional.empty();
+                HttpResponse<String> response;
+                try {
+                    response = http.send(request, HttpResponse.BodyHandlers.ofString());
+                } catch (java.net.http.HttpTimeoutException e) {
+                    cooldownUntil = java.time.Instant.now().plus(defaultCooldown);
+                    log.debug("AI match provider {} timed out; cooling down", name);
+                    return Optional.empty();
+                }
+
+                int status = response.statusCode();
+                String rawBody = response.body() == null ? "" : response.body();
+                logRawResponse(rawBody);
+                if (status == 401 || status == 403) {
+                    log.debug("AI match provider {} returned HTTP {}; bad key or no access", name, status);
+                    return Optional.empty();
+                }
+                if (status == 413 || status == 429 || status >= 500) {
+                    if (status == 429) rateLimitResponseCount.incrementAndGet();
+                    cooldownUntil = java.time.Instant.now().plus(retryAfter(response, defaultCooldown));
+                    log.debug("AI match provider {} returned HTTP {}; cooling down", name, status);
+                    return Optional.empty();
+                }
+                if (status < 200 || status >= 300) {
+                    log.debug("AI match provider {} returned HTTP {}", name, status);
+                    return Optional.empty();
+                }
+
+                JsonNode root;
+                try {
+                    root = mapper.readTree(rawBody);
+                } catch (Exception e) {
+                    logRejected(status, "unknown", "usage unavailable", "", "JSON_PARSE");
+                    return Optional.empty();
+                }
+                if (root == null || !root.isObject()) {
+                    logRejected(status, "unknown", "usage unavailable", "", "JSON_PARSE");
+                    return Optional.empty();
+                }
+
+                String finishReason = root.path("choices").path(0).path("finish_reason").asText("unknown");
+                String usage = usageSummary(root.path("usage"));
+                JsonNode contentNode = root.path("choices").path(0).path("message").path("content");
+                if (contentNode.isMissingNode() || contentNode.isNull()) {
+                    contentNode = root.path("choices").path(0).path("text");
+                }
+                String content = contentNode.isString() ? contentNode.asText() : "";
+                boolean emptyContent = content.isBlank();
+                boolean truncated = "length".equalsIgnoreCase(finishReason)
+                        || (groqGptOss && emptyContent);
+                if ("length".equalsIgnoreCase(finishReason) || emptyContent) {
+                    logRejected(status, finishReason, usage, content,
+                            truncated ? "TRUNCATED" : "EMPTY_CONTENT");
+                    if (truncated && groqGptOss && attempt == 0) {
+                        budget = Math.multiplyExact(budget, 2);
+                        continue;
+                    }
+                    return Optional.empty();
+                }
+
+                String json = LlmResponseParsing.firstBalancedObject(content);
+                if (json == null) {
+                    logRejected(status, finishReason, usage, content, "JSON_PARSE");
+                    return Optional.empty();
+                }
+                JsonNode parsed;
+                try {
+                    parsed = mapper.readTree(json);
+                } catch (Exception e) {
+                    logRejected(status, finishReason, usage, content, "JSON_PARSE");
+                    return Optional.empty();
+                }
+                if (parsed == null || !parsed.isObject()) {
+                    logRejected(status, finishReason, usage, content, "JSON_PARSE");
+                    return Optional.empty();
+                }
+
+                Integer percent = LlmResponseParsing.parsePercent(parsed.path("percent"));
+                JsonNode reasonNode = parsed.path("reason");
+                String reason = reasonNode.isString() ? reasonNode.asText().trim() : "";
+                if (percent == null || reason.isEmpty()) {
+                    logRejected(status, finishReason, usage, content, "MISSING_FIELD");
+                    return Optional.empty();
+                }
+
+                String confidence = LlmResponseParsing.confidence(parsed.path("confidence"));
+                reason = LlmResponseParsing.trimReason(name, reason, maxReasonWords);
+                log.debug("AI match provider={} status={} finish_reason={} total_tokens={}",
+                        name, status, finishReason, tokenValue(root.path("usage").path("total_tokens")));
+                return Optional.of(new LlmMatchResult(percent, confidence, reason, name));
             }
-            content = content.trim();
-            if (content.startsWith("```")) {
-                content = content.replaceAll("^```(?:json)?\\s*", "").replaceAll("\\s*```$", "").trim();
-            }
-            JsonNode parsed = mapper.readTree(content);
-            int percent = parsed.path("percent").asInt(-1);
-            if (percent < 0 || percent > 100) {
-                log.warn("AI match provider {} returned an invalid score", name);
-                return Optional.empty();
-            }
-            String confidence = parsed.path("confidence").asText("low").toLowerCase(Locale.ROOT);
-            if (!List.of("low", "medium", "high").contains(confidence)) confidence = "low";
-            String reason = parsed.path("reason").asText("This match reflects your rating pattern.");
-            reason = reason.replace('\n', ' ').trim();
-            if (reason.length() > 320) reason = reason.substring(0, 320).trim();
-            if (logProviderResponses) {
-                log.info("AI match response provider={} status={} percent={} confidence={} reason={}",
-                        name, status, percent, confidence, reason);
-            }
-            return Optional.of(new LlmMatchResult(percent, confidence, reason, name));
-        } catch (Exception e) {
-            log.warn("AI match provider {} request failed ({})", name, e.getClass().getSimpleName());
             return Optional.empty();
+        } catch (Exception e) {
+            log.debug("AI match provider {} request failed ({})", name, e.getClass().getSimpleName());
+            return Optional.empty();
+        }
+    }
+
+    private String requestBody(String system, String user, int budget, boolean groqGptOss)
+            throws tools.jackson.core.JacksonException {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("model", model);
+        body.put("temperature", 0.3);
+        body.put("max_completion_tokens", budget);
+        body.put("messages", List.of(
+                Map.of("role", "system", "content", system),
+                Map.of("role", "user", "content", user)));
+        extraRequestParams.forEach((key, value) -> {
+            if (!List.of("model", "messages", "max_completion_tokens").contains(key)) {
+                body.put(key, value);
+            }
+        });
+        if (groqGptOss && !extraRequestParams.containsKey("reasoning_effort")) {
+            body.put("reasoning_effort", "low");
+        }
+        return mapper.writeValueAsString(body);
+    }
+
+    private boolean isGroqGptOss() {
+        return "groq".equalsIgnoreCase(name) && model != null
+                && model.toLowerCase(Locale.ROOT).contains("gpt-oss");
+    }
+
+    private void logRejected(int status, String finishReason, String usage, String content, String reason) {
+        String preview = content == null ? "" : content.substring(0, Math.min(200, content.length()))
+                .replace('\r', ' ').replace('\n', ' ');
+        log.debug("AI match provider={} status={} finish_reason={} usage={} message.content.empty={} "
+                        + "content.preview={} rejection={}",
+                name, status, finishReason, usage, content == null || content.isBlank(), preview, reason);
+    }
+
+    private void logRawResponse(String rawBody) {
+        if (logProviderResponses) {
+            log.debug("AI match provider={} raw response body={}", name, rawBody);
+        }
+    }
+
+    private static String usageSummary(JsonNode usage) {
+        return "prompt_tokens=" + tokenValue(usage.path("prompt_tokens"))
+                + ",completion_tokens=" + tokenValue(usage.path("completion_tokens"))
+                + ",reasoning_tokens=" + tokenValue(usage.path("completion_tokens_details").path("reasoning_tokens"))
+                + ",total_tokens=" + tokenValue(usage.path("total_tokens"));
+    }
+
+    private static String tokenValue(JsonNode value) {
+        return value == null || value.isMissingNode() || value.isNull() ? "n/a" : value.asText();
+    }
+
+    public record ProviderFailure(int httpStatus, String code) {}
+
+    private String failureCode(String rawBody, int status) {
+        if (status != 429) return "PROVIDER_REJECTED";
+        try {
+            JsonNode error = mapper.readTree(rawBody).path("error");
+            String code = error.path("code").asText("").toLowerCase(Locale.ROOT);
+            String message = error.path("message").asText("").toLowerCase(Locale.ROOT);
+            if (code.contains("insufficient_quota") || code.contains("credit_balance_exhausted")
+                    || message.contains("no credits remaining")) return "INSUFFICIENT_QUOTA";
+        } catch (Exception ignored) {
+            return "RATE_LIMITED";
+        }
+        return "RATE_LIMITED";
+    }
+
+    private static Map<String, Object> parseRequestParams(String json) {
+        if (json == null || json.isBlank()) return Map.of();
+        try {
+            JsonNode node = new ObjectMapper().readTree(json);
+            if (node == null || !node.isObject()) {
+                throw new IllegalArgumentException("AI match request params must be a JSON object");
+            }
+            Map<String, Object> params = new LinkedHashMap<>();
+            node.properties().forEach(entry -> params.put(entry.getKey(), entry.getValue().isString()
+                    ? entry.getValue().asText() : entry.getValue().isNumber()
+                    ? entry.getValue().numberValue() : entry.getValue().isBoolean()
+                    ? entry.getValue().asBoolean() : entry.getValue()));
+            return Map.copyOf(params);
+        } catch (IllegalArgumentException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Invalid AI match request-params JSON", e);
         }
     }
 

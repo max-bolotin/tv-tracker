@@ -8,9 +8,10 @@ interface Props {
   tmdbId?: number | null;
   mediaType: 'tv' | 'movie';
   eligible: boolean;
+  onAddOwnProvider?: () => void;
 }
 
-export function MatchPanel({ tmdbId, mediaType, eligible }: Props) {
+export function MatchPanel({ tmdbId, mediaType, eligible, onAddOwnProvider }: Props) {
   const [result, setResult] = useState<MatchScoreResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [hidden, setHidden] = useState(false);
@@ -91,6 +92,12 @@ export function MatchPanel({ tmdbId, mediaType, eligible }: Props) {
             {result.requiredRatings != null && result.ratingCount != null
               ? <p>Rate a few more shows to unlock this ({result.ratingCount} of {result.requiredRatings})</p>
               : <p>{result.reason}</p>}
+            {result.providerWarning && <p className="match-provider-warning" role="alert">{result.providerWarning}</p>}
+            {result.source === 'HEURISTIC' && (
+              <button className="match-recalculate" onClick={() => onAddOwnProvider?.()}>
+                Add your own AI provider
+              </button>
+            )}
             <button className="match-recalculate" onClick={() => void compute(true)}>Recalculate</button>
           </div>
         </div>
