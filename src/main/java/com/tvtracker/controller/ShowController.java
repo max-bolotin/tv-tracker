@@ -229,14 +229,20 @@ public class ShowController {
       metadata.hydrateMissingTmdbId(existing);
     }
     TrackedShow fresh = metadata.fetchDetailsFresh(existing.tmdbId, existing.tvmazeId);
+    boolean retryWithStoredImdbId = (fresh.imdbId == null || fresh.imdbId.isBlank())
+        && existing.imdbId != null && !existing.imdbId.isBlank();
     fresh.id = existing.id;
     fresh.watchStatus = existing.watchStatus;
     fresh.personalRating = existing.personalRating;
     fresh.imdbId = nonBlankOrExisting(fresh.imdbId, existing.imdbId);
     fresh.imdbRating = nonBlankOrExisting(fresh.imdbRating, existing.imdbRating);
+    if (fresh.tmdbRating == null) fresh.tmdbRating = existing.tmdbRating;
     fresh.rtRating = nonBlankOrExisting(fresh.rtRating, existing.rtRating);
     fresh.ratingLastFetched = nonBlankOrExisting(fresh.ratingLastFetched, existing.ratingLastFetched);
     fresh.ratingsUpdatedAt = nonBlankOrExisting(fresh.ratingsUpdatedAt, existing.ratingsUpdatedAt);
+    if (retryWithStoredImdbId) {
+      metadata.enrichRatings(fresh);
+    }
     fresh.overview = nonBlankOrExisting(fresh.overview, existing.overview);
     fresh.posterPath = nonBlankOrExisting(fresh.posterPath, existing.posterPath);
     if (fresh.firstAirYear == null && existing.firstAirYear != null) {

@@ -3,12 +3,30 @@ import { ApiRequestError, api } from '../api/client';
 import type { MatchScoreResult } from '../types';
 
 const WILL_I_LOVE_IT = 'Will I love it?';
+const TIMEOUT_MESSAGE = 'This match is taking longer than expected. Try again in a moment.';
+
+const verdictLabels: Record<MatchScoreResult['verdict'], string> = {
+  LIKELY_FAVORITE: 'Likely a favorite',
+  LIKELY_LIKE: 'Likely a good fit',
+  UNSURE: 'Could go either way',
+  UNLIKELY: 'Probably not for you',
+};
 
 interface Props {
   tmdbId?: number | null;
   mediaType: 'tv' | 'movie';
   eligible: boolean;
   onAddOwnProvider?: () => void;
+}
+
+function getMatch(id: number, type: Props['mediaType'], signal?: AbortSignal) {
+  return type === 'movie' ? api.getMovieMatch(id, signal) : api.getMatch(id, 'tv', signal);
+}
+
+function postMatch(id: number, type: Props['mediaType'], refresh: boolean, signal: AbortSignal) {
+  return type === 'movie'
+    ? api.postMovieMatch(id, refresh, signal)
+    : api.postMatch(id, 'tv', refresh, signal);
 }
 
 export function MatchPanel({ tmdbId, mediaType, eligible, onAddOwnProvider }: Props) {
@@ -23,16 +41,19 @@ export function MatchPanel({ tmdbId, mediaType, eligible, onAddOwnProvider }: Pr
     if (mediaType === 'movie' && typeof api.getMovieMatch !== 'function') return;
     if (mediaType === 'tv' && typeof api.getMatch !== 'function') return;
     const controller = new AbortController();
-    const request = mediaType === 'movie'
-      ? api.getMovieMatch(tmdbId, controller.signal)
-      : api.getMatch(tmdbId, 'tv', controller.signal);
+    const request = getMatch(tmdbId, mediaType, controller.signal);
     void request.then(setResult).catch((cause: unknown) => {
+      if (controller.signal.aborted) return;
       if (cause instanceof ApiRequestError && cause.status === 403) setHidden(true);
-      if (!(cause instanceof ApiRequestError) || cause.status !== 404) {
-        if (cause instanceof ApiRequestError && cause.status !== 404) setError('Could not load match.');
+      else if (!(cause instanceof ApiRequestError) || cause.status !== 404) {
+        setError(messageForError(cause, 'Could not load match.'));
       }
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      loadController.current?.abort();
+      loadController.current = null;
+    };
   }, [eligible, tmdbId, mediaType]);
 
   const compute = async (refresh = false) => {
@@ -42,25 +63,44 @@ export function MatchPanel({ tmdbId, mediaType, eligible, onAddOwnProvider }: Pr
     loadController.current?.abort();
     const controller = new AbortController();
     loadController.current = controller;
-    const timeout = window.setTimeout(() => controller.abort(), 15_000);
+    let timedOut = false;
+    const timeout = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 45_000);
     setLoading(true);
     setError(null);
     try {
-      const next = mediaType === 'movie'
-        ? await api.postMovieMatch(tmdbId, refresh, controller.signal)
-        : await api.postMatch(tmdbId, 'tv', refresh, controller.signal);
+      const next = await postMatch(tmdbId, mediaType, refresh, controller.signal);
       setResult(next);
     } catch (cause) {
-      if (controller.signal.aborted) {
-        setError('Reading your taste took too long. Retry.');
+      if (timedOut) {
+        try {
+          const cached = await getMatch(tmdbId, mediaType);
+          if (loadController.current === controller) setResult(cached);
+        } catch (recoveryCause) {
+          if (loadController.current !== controller) return;
+          if (recoveryCause instanceof ApiRequestError && recoveryCause.status === 403) {
+            setHidden(true);
+          } else if (recoveryCause instanceof ApiRequestError && recoveryCause.status === 404) {
+            setError(TIMEOUT_MESSAGE);
+          } else {
+            setError(messageForError(recoveryCause, TIMEOUT_MESSAGE));
+          }
+        }
+      } else if (controller.signal.aborted) {
+        return;
       } else if (cause instanceof ApiRequestError && cause.status === 403) {
         setHidden(true);
       } else {
-        setError('Could not calculate a match. Retry.');
+        setError(messageForError(cause, 'Could not calculate a match. Retry.'));
       }
     } finally {
       window.clearTimeout(timeout);
-      setLoading(false);
+      if (loadController.current === controller) {
+        loadController.current = null;
+        setLoading(false);
+      }
     }
   };
 
@@ -68,6 +108,9 @@ export function MatchPanel({ tmdbId, mediaType, eligible, onAddOwnProvider }: Pr
 
   return (
     <div className="match-panel" aria-live="polite">
+      <p className="match-privacy-notice">
+        To generate an AI match, your rated titles and ratings are sent to the configured AI provider.
+      </p>
       {!result && !loading && (
         <button className="match-button" onClick={() => void compute(false)} aria-busy={loading}>
           {WILL_I_LOVE_IT}
@@ -88,7 +131,7 @@ export function MatchPanel({ tmdbId, mediaType, eligible, onAddOwnProvider }: Pr
             <span className="match-source">
               {result.source === 'LLM' ? `AI match · ${result.provider ?? 'provider'}` : 'Heuristic estimate'}
             </span>
-            <strong>{result.verdict.replace(/_/g, ' ')}</strong>
+            <strong>{verdictLabels[result.verdict]}</strong>
             {result.requiredRatings != null && result.ratingCount != null
               ? <p>Rate a few more shows to unlock this ({result.ratingCount} of {result.requiredRatings})</p>
               : <p>{result.reason}</p>}
@@ -110,4 +153,21 @@ export function MatchPanel({ tmdbId, mediaType, eligible, onAddOwnProvider }: Pr
       )}
     </div>
   );
+}
+
+function messageForError(cause: unknown, fallback: string): string {
+  if (!(cause instanceof ApiRequestError)) return fallback;
+  if (cause.status === 429) return 'Please wait a moment before trying this match again.';
+  if (cause.status === 503 && isCandidateUnavailable(cause.body)) {
+    return "This title's details are temporarily unavailable. Try again later.";
+  }
+  return fallback;
+}
+
+function isCandidateUnavailable(body: string): boolean {
+  try {
+    return (JSON.parse(body) as { code?: string }).code === 'CANDIDATE_UNAVAILABLE';
+  } catch {
+    return false;
+  }
 }

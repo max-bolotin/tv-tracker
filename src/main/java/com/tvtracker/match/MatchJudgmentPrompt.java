@@ -40,7 +40,7 @@ public final class MatchJudgmentPrompt {
              "confidence":"low|medium|high",
              "reason":""
             }
-            "reason" rules: 2-3 sentences, 35-55 words, second person, plain natural language. Lead with the decisive mechanism, name at least 2 of the user's rated titles as evidence (one supporting and, if relevant, one contrary). If a past dislike shapes the estimate, state the specific quality that caused it, never just the genre. Mention uncertainty when confidence is low. Never use the words "driver", "dossier", "base rate" or "statistics".
+            "reason" rules: 2-3 sentences, 35-60 words, second person, plain natural language. Lead with the decisive mechanism, name at least 2 of the user's rated titles as evidence (one supporting and, if relevant, one contrary). If a past dislike shapes the estimate, state the specific quality that caused it, never just the genre. Mention uncertainty when confidence is low. Never use the words "driver", "dossier", "base rate" or "statistics".
             """;
 
     private MatchJudgmentPrompt() {}

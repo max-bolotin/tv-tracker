@@ -25,6 +25,7 @@ public class TrackedShow {
     public List<Season> seasons = new ArrayList<>();
     public List<Actor> cast = new ArrayList<>();
     public String imdbRating;        // e.g. "8.2" or null
+    public Double tmdbRating;        // TMDB user average, separate from IMDb
     public String rtRating;          // e.g. "94%" or null
     public Double personalRating;     // 0.0-10.0 in 0.5 increments, null if unset
     public String ratingsUpdatedAt;  // ISO-8601 date string, null if never fetched
@@ -51,6 +52,7 @@ public class TrackedShow {
         c.productionStatus = this.productionStatus;
         c.watchStatus = this.watchStatus;
         c.imdbRating = this.imdbRating;
+        c.tmdbRating = this.tmdbRating;
         c.rtRating = this.rtRating;
         c.ratingsUpdatedAt = this.ratingsUpdatedAt;
         c.ratingLastFetched = this.ratingLastFetched;
@@ -126,6 +128,8 @@ public class TrackedShow {
     public void setImdbId(String imdbId) { this.imdbId = imdbId; }
     public String getImdbRating() { return imdbRating; }
     public void setImdbRating(String imdbRating) { this.imdbRating = imdbRating; }
+    public Double getTmdbRating() { return tmdbRating; }
+    public void setTmdbRating(Double tmdbRating) { this.tmdbRating = tmdbRating; }
     public String getRtRating() { return rtRating; }
     public void setRtRating(String rtRating) { this.rtRating = rtRating; }
     public Double getPersonalRating() { return personalRating; }

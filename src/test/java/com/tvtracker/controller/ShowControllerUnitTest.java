@@ -336,6 +336,29 @@ class ShowControllerTest {
   }
 
   @Test
+  void refreshShowRetriesRatingLookupWithPreviouslyStoredImdbIdWhenFreshMetadataHasNone() throws Exception {
+    TrackedShow existing = show("1", WatchStatus.NOT_WATCHED);
+    existing.tmdbId = 42L;
+    existing.imdbId = "tt0000042";
+    TrackedShow fresh = show(null, null);
+
+    when(storage.findById(USER_ID, "1")).thenReturn(Optional.of(existing));
+    when(metadata.fetchDetailsFresh(42L, null)).thenReturn(fresh);
+    doAnswer(invocation -> {
+      TrackedShow target = invocation.getArgument(0);
+      target.imdbRating = "8.4";
+      return null;
+    }).when(metadata).enrichRatings(fresh);
+    when(storage.save(eq(USER_ID), any(), anyBoolean())).thenAnswer(invocation -> invocation.getArgument(1));
+
+    TrackedShow result = controller.refreshShow("1", true);
+
+    assertThat(result.imdbId).isEqualTo("tt0000042");
+    assertThat(result.imdbRating).isEqualTo("8.4");
+    verify(metadata).enrichRatings(fresh);
+  }
+
+  @Test
   void refreshShow_skipsFreshShowUnlessForced() throws Exception {
     TrackedShow existing = show("1", WatchStatus.NOT_WATCHED);
     existing.metadataLastRefreshedAt = java.time.Instant.now();

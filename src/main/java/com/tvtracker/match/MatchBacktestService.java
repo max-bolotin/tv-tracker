@@ -17,6 +17,7 @@ import java.util.Random;
 
 @Service
 public class MatchBacktestService {
+    private static final List<Double> HEURISTIC_BLEND_WEIGHTS = List.of(0.0, 0.15, 0.4, 1.0);
     private final JsonStorageService showStorage;
     private final MovieStorageService movieStorage;
     private final TasteProfileService tasteProfileService;
@@ -63,10 +64,13 @@ public class MatchBacktestService {
             TasteProfile leaveOneOut = tasteProfileService.build(
                     withoutShow(shows, ratedTitle), withoutMovie(movies, ratedTitle));
             MatchCandidate candidate = candidate(ratedTitle);
-            MatchScoreResult result = matchService.predictForBacktest(userId, leaveOneOut, candidate);
+            MatchService.BacktestPrediction result =
+                    matchService.predictForBacktest(userId, leaveOneOut, candidate);
             boolean actualLiked = ratedTitle.rating() >= likedThreshold;
+            double baselineProbability = likedShare(leaveOneOut);
             predictions.add(new Prediction(ratedTitle.title(), ratedTitle.mediaType(), ratedTitle.year(),
-                    ratedTitle.rating(), actualLiked, result.percent(), result.source()));
+                    ratedTitle.rating(), actualLiked, result.percent(), result.heuristicPercent(),
+                    result.llmPercent(), baselineProbability, result.source()));
 
             if (matchService.rateLimitResponseCount() - initialRateLimits >= maxRateLimitResponses) {
                 abortedForRateLimits = true;
@@ -114,21 +118,56 @@ public class MatchBacktestService {
                                             int candidatesAvailable, boolean aborted, long rateLimitResponses) {
         if (predictions.isEmpty()) {
             return new BacktestResult(requestedLimit, candidatesAvailable, List.of(), aborted,
-                    rateLimitResponses, null, null);
+                    rateLimitResponses, null, null, null, List.of());
         }
         long correct = predictions.stream()
                 .filter(prediction -> (prediction.percent() >= 50) == prediction.actualLiked())
                 .count();
         double brierScore = predictions.stream()
-                .mapToDouble(prediction -> {
-                    double probability = prediction.percent() / 100.0;
-                    double actual = prediction.actualLiked() ? 1.0 : 0.0;
-                    return Math.pow(probability - actual, 2);
-                })
+                .mapToDouble(prediction -> brier(prediction.percent() / 100.0, prediction.actualLiked()))
                 .average()
                 .orElseThrow();
+        double baselineBrierScore = predictions.stream()
+                .mapToDouble(prediction -> brier(
+                        prediction.baselineProbability(), prediction.actualLiked()))
+                .average()
+                .orElseThrow();
+        List<Prediction> llmPredictions = predictions.stream()
+                .filter(prediction -> prediction.llmPercent() != null)
+                .toList();
+        List<BlendResult> blends = llmPredictions.isEmpty() ? List.of()
+                : HEURISTIC_BLEND_WEIGHTS.stream()
+                .map(weight -> evaluateBlend(llmPredictions, weight))
+                .toList();
         return new BacktestResult(requestedLimit, candidatesAvailable, predictions, aborted, rateLimitResponses,
-                (double) correct / predictions.size(), brierScore);
+                (double) correct / predictions.size(), brierScore, baselineBrierScore, blends);
+    }
+
+    private double likedShare(TasteProfile profile) {
+        if (profile.ratedTitles().isEmpty()) return 0.5;
+        return profile.ratedTitles().stream().filter(title -> title.rating() >= likedThreshold).count()
+                / (double) profile.ratedTitles().size();
+    }
+
+    private static BlendResult evaluateBlend(List<Prediction> predictions, double heuristicWeight) {
+        long correct = 0;
+        double brierScore = 0;
+        for (Prediction prediction : predictions) {
+            double llmPercent = prediction.llmPercent() == null
+                    ? prediction.heuristicPercent() : prediction.llmPercent();
+            double blendedPercent = prediction.heuristicPercent() * heuristicWeight
+                    + llmPercent * (1 - heuristicWeight);
+            boolean predictedLiked = blendedPercent >= 50;
+            if (predictedLiked == prediction.actualLiked()) correct++;
+            brierScore += brier(blendedPercent / 100.0, prediction.actualLiked());
+        }
+        return new BlendResult(heuristicWeight, (double) correct / predictions.size(),
+                brierScore / predictions.size());
+    }
+
+    private static double brier(double probability, boolean actualLiked) {
+        double actual = actualLiked ? 1.0 : 0.0;
+        return Math.pow(probability - actual, 2);
     }
 
     private static String mediaType(String value) {
@@ -140,13 +179,18 @@ public class MatchBacktestService {
     }
 
     public record Prediction(String title, String mediaType, Integer year, double actualRating,
-                             boolean actualLiked, int percent, String source) {}
+                             boolean actualLiked, int percent, int heuristicPercent,
+                             Integer llmPercent, double baselineProbability, String source) {}
+
+    public record BlendResult(double heuristicWeight, double accuracy, double brierScore) {}
 
     public record BacktestResult(int requestedLimit, int candidatesAvailable, List<Prediction> predictions,
                                  boolean abortedForRateLimits, long rateLimitResponses,
-                                 Double accuracy, Double brierScore) {
+                                 Double accuracy, Double brierScore, Double baselineBrierScore,
+                                 List<BlendResult> blends) {
         public BacktestResult {
             predictions = List.copyOf(predictions);
+            blends = List.copyOf(blends);
         }
     }
 }

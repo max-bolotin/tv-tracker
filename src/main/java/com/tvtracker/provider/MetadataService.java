@@ -344,6 +344,7 @@ public class MetadataService {
       merged.id = fromTmdb.id != null ? fromTmdb.id : fromTvmaze.id;
       merged.tmdbId = fromTmdb.tmdbId != null ? fromTmdb.tmdbId : fromTvmaze.tmdbId;
       merged.tvmazeId = fromTmdb.tvmazeId != null ? fromTmdb.tvmazeId : fromTvmaze.tvmazeId;
+      merged.tmdbRating = fromTmdb.tmdbRating;
       merged.title = fromTmdb.title != null ? fromTmdb.title : fromTvmaze.title;
       merged.overview = fromTmdb.overview != null ? fromTmdb.overview : fromTvmaze.overview;
       merged.posterPath = fromTmdb.posterPath != null ? fromTmdb.posterPath : fromTvmaze.posterPath;

@@ -18,6 +18,7 @@ import java.net.http.HttpResponse;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 @Component
 public class TmdbProvider implements MetadataProvider {
@@ -173,6 +174,10 @@ public class TmdbProvider implements MetadataProvider {
             show.tmdbId = tmdbId;
             show.title = root.path("name").asText();
             show.overview = root.path("overview").asText();
+            double voteAverage = root.path("vote_average").asDouble(0);
+            if (root.path("vote_count").asInt(0) > 0 && voteAverage > 0 && voteAverage <= 10) {
+                show.tmdbRating = voteAverage;
+            }
             show.matchGenres = names(root.path("genres"));
             show.matchCreators = names(root.path("created_by"));
             show.matchNetworks = names(root.path("networks"));
@@ -264,6 +269,24 @@ public class TmdbProvider implements MetadataProvider {
                 names(details.path("genres")),
                 keywords,
                 reviews);
+    }
+
+    public Optional<TitleMetadata> fetchTitleMetadata(String mediaType, long tmdbId) {
+        if (!isConfigured() || tmdbId <= 0) return Optional.empty();
+        String type = "movie".equalsIgnoreCase(mediaType) ? "movie" : "tv";
+        JsonNode details = getDossierEndpoint(type + "/" + tmdbId, tmdbId, "title details");
+        JsonNode keywordRoot = getDossierEndpoint(type + "/" + tmdbId + "/keywords", tmdbId, "title keywords");
+        JsonNode keywordNodes = "movie".equals(type) ? keywordRoot.path("keywords") : keywordRoot.path("results");
+        if (!keywordNodes.isArray()) keywordNodes = keywordRoot.path("keywords");
+        if (details.path("id").asLong(-1) != tmdbId || !keywordNodes.isArray()) return Optional.empty();
+        return Optional.of(new TitleMetadata(names(details.path("genres")), names(keywordNodes)));
+    }
+
+    public record TitleMetadata(List<String> genres, List<String> keywords) {
+        public TitleMetadata {
+            genres = genres == null ? List.of() : List.copyOf(genres);
+            keywords = keywords == null ? List.of() : List.copyOf(keywords);
+        }
     }
 
     private JsonNode getDossierEndpoint(String path, long tmdbId, String source) {

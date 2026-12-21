@@ -210,7 +210,8 @@ public class JsonStorageService {
         List<String> ids = new ArrayList<>();
         for (File f : files) {
             String name = f.getName();
-            if (name.endsWith(".json") && !Set.of("title-dossiers.json", "match-scores.json").contains(name)) {
+            if (name.endsWith(".json")
+                    && !Set.of("title-dossiers.json", "match-scores.json", "title-meta.json").contains(name)) {
                 ids.add(name.substring(0, name.length() - 5));
             }
         }

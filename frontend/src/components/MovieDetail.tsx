@@ -148,7 +148,7 @@ export function MovieDetail({
             </div>
             {error && <p className="movie-error" role="alert">{error}</p>}
             {movie.personalRating == null && movie.status !== 'WATCHED' && (
-              <MatchPanel tmdbId={movie.tmdbId} mediaType="movie" eligible onAddOwnProvider={onAddOwnProvider} />
+              <MatchPanel key={`movie:${movie.tmdbId}`} tmdbId={movie.tmdbId} mediaType="movie" eligible onAddOwnProvider={onAddOwnProvider} />
             )}
             {movie.cast && movie.cast.length > 0 && (
               <div className="cast-section" aria-label="Cast members">

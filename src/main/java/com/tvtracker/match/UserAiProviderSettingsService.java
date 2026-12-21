@@ -1,6 +1,9 @@
 package com.tvtracker.match;
 
 import tools.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.StandardEnvironment;
 import org.springframework.stereotype.Service;
 
 import java.net.http.HttpClient;
@@ -19,15 +22,24 @@ import java.util.concurrent.ConcurrentHashMap;
 public class UserAiProviderSettingsService {
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(20);
     private static final Duration PROVIDER_COOLDOWN = Duration.ofMinutes(10);
+    private static final HttpClient SHARED_HTTP_CLIENT = HttpClient.newHttpClient();
     private static final Map<String, ProviderOption> PROVIDERS = providerCatalog();
 
     private final UserAiProviderSettingsStorage storage;
     private final ObjectMapper mapper;
+    private final Environment environment;
     private final Map<String, ActiveClient> activeClients = new ConcurrentHashMap<>();
 
     public UserAiProviderSettingsService(UserAiProviderSettingsStorage storage, ObjectMapper mapper) {
+        this(storage, mapper, new StandardEnvironment());
+    }
+
+    @Autowired
+    public UserAiProviderSettingsService(UserAiProviderSettingsStorage storage, ObjectMapper mapper,
+                                         Environment environment) {
         this.storage = storage;
         this.mapper = mapper;
+        this.environment = environment;
     }
 
     public List<ProviderOption> providers() {
@@ -107,8 +119,16 @@ public class UserAiProviderSettingsService {
 
     private OpenAiCompatibleClient createClient(String name, String baseUrl, String apiKey, String model) {
         return new OpenAiCompatibleClient(name, baseUrl, apiKey, model, REQUEST_TIMEOUT, PROVIDER_COOLDOWN,
-                mapper, HttpClient.newBuilder().connectTimeout(REQUEST_TIMEOUT).build(),
-                false, 2500, 5000, 45, Map.of());
+                mapper, SHARED_HTTP_CLIENT, false, 2500, 5000, 60, Map.of(),
+                7500, Duration.ofMinutes(2), environment.getProperty(
+                "features.ai-match." + name + ".temperature", defaultTemperature(name)));
+    }
+
+    private static String defaultTemperature(String provider) {
+        return switch (provider) {
+            case "groq", "gemini", "openrouter" -> "0.3";
+            default -> "";
+        };
     }
 
     private static SettingsView view(StoredAiProviderSettings settings) {

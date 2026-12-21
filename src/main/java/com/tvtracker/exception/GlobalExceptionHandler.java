@@ -1,5 +1,8 @@
 package com.tvtracker.exception;
 
+import com.tvtracker.match.CandidateUnavailableException;
+import com.tvtracker.match.MatchRateLimitException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -49,6 +52,21 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
                 .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
                 .body(errorBody(ex.getMessage()));
+    }
+
+    @ExceptionHandler(CandidateUnavailableException.class)
+    public ResponseEntity<Map<String, String>> handleCandidateUnavailable(CandidateUnavailableException ex) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .body(Map.of("code", "CANDIDATE_UNAVAILABLE"));
+    }
+
+    @ExceptionHandler(MatchRateLimitException.class)
+    public ResponseEntity<Map<String, String>> handleMatchCooldown(MatchRateLimitException ex) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header(HttpHeaders.RETRY_AFTER, Long.toString(ex.retryAfterSeconds()))
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .body(Map.of("code", "MATCH_COOLDOWN"));
     }
 
     @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException.class)

@@ -57,6 +57,42 @@ class TasteProfileContextBuilderTest {
     }
 
     @Test
+    void usesSharedTitleMetadataForGenreStatsAndClosestRatedTitleSelection() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        JsonStorageService storage = storage();
+        Instant now = Instant.parse("2026-01-01T00:00:00Z");
+        storage.writeSharedJson(TitleMetaService.CACHE_FILE, Map.of(
+                "tv:1", new TitleMetaService.TitleMeta(
+                        List.of("Science Fiction"), List.of("space opera"), now),
+                "tv:2", new TitleMetaService.TitleMeta(
+                        List.of("Comedy"), List.of("sitcom"), now)));
+        TitleMetaService titleMeta = new TitleMetaService(storage,
+                new TmdbProvider("", "", "", mapper), Clock.fixed(now, ZoneOffset.UTC));
+        DossierService dossiers = new DossierService(storage,
+                new TmdbProvider("", "", "", mapper), List.of(), mapper,
+                Clock.fixed(now, ZoneOffset.UTC), 1500, "test-v1");
+        TasteProfileContextBuilder builder = new TasteProfileContextBuilder(
+                dossiers, mapper, 7.0, 0, 0, 1, 0, 30, 5000, titleMeta);
+        TasteProfile profile = profile(List.of(
+                rated("Space Title", 1, 2024, 9.0, null, List.of(), List.of(), "Space overview"),
+                rated("Comedy Title", 2, 2020, 3.0, null, List.of(), List.of(), "Comedy overview")));
+        MatchCandidate candidate = new MatchCandidate(42, "tv", "Candidate", 2025,
+                List.of("Science Fiction"), List.of("space opera"), List.of(), List.of(), List.of(),
+                "Candidate overview", null);
+
+        TasteProfileContextBuilder.ProfileContext context =
+                builder.build(profile, candidate, null, "");
+
+        assertThat(context.genreStatistics()).containsExactly(
+                new TasteProfileContextBuilder.GenreStatistic("Science Fiction", 1, 9.0, 1, 0));
+        assertThat(context.selectedTitles()).singleElement()
+                .satisfies(selected -> {
+                    assertThat(selected.title().title()).isEqualTo("Space Title");
+                    assertThat(selected.overlapCount()).isEqualTo(2);
+                });
+    }
+
+    @Test
     void usesStoredOverviewFallbackForLegacyRatedTitlesWithoutDossiers() throws Exception {
         TasteProfileContextBuilder builder = builder(storage(), Instant.parse("2026-01-01T00:00:00Z"),
                 7.0, 12, 8, 10, 5, 30, 5000);

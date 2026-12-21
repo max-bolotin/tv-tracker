@@ -14,7 +14,7 @@ public class MatchJudgmentParser {
     private final int maxReasonWords;
 
     public MatchJudgmentParser(ObjectMapper mapper,
-                               @Value("${features.ai-match.max-reason-words:45}") int maxReasonWords) {
+                               @Value("${features.ai-match.max-reason-words:60}") int maxReasonWords) {
         this.mapper = mapper;
         this.maxReasonWords = maxReasonWords;
     }

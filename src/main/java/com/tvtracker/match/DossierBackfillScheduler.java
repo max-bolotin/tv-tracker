@@ -13,6 +13,8 @@ import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -20,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Component
 public class DossierBackfillScheduler {
@@ -31,18 +34,25 @@ public class DossierBackfillScheduler {
     private final TasteProfileContextBuilder contextBuilder;
     private final DossierService dossierService;
     private final MatchService matchService;
+    private final TitleMetaService titleMetaService;
     private final Clock clock;
     private final boolean enabled;
     private final int requestsPerRun;
+    private final int metaRequestsPerRun;
+    private final Map<String, FailureState> failureBackoff = new ConcurrentHashMap<>();
+    private final Map<String, FailureState> metadataFailureBackoff = new ConcurrentHashMap<>();
 
     @Autowired
     public DossierBackfillScheduler(JsonStorageService showStorage, MovieStorageService movieStorage,
                                     TasteProfileService tasteProfileService,
                                     TasteProfileContextBuilder contextBuilder,
                                     DossierService dossierService, MatchService matchService, Clock clock,
+                                    TitleMetaService titleMetaService,
                                     @Value("${features.ai-match.backfill.enabled:${AI_MATCH_BACKFILL_ENABLED:false}}")
                                     boolean enabled,
-                                    @Value("${features.ai-match.backfill.requests-per-run:1}") int requestsPerRun) {
+                                    @Value("${features.ai-match.backfill.requests-per-run:1}") int requestsPerRun,
+                                    @Value("${features.ai-match.backfill.meta-requests-per-run:5}")
+                                    int metaRequestsPerRun) {
         this.showStorage = showStorage;
         this.movieStorage = movieStorage;
         this.tasteProfileService = tasteProfileService;
@@ -50,8 +60,19 @@ public class DossierBackfillScheduler {
         this.dossierService = dossierService;
         this.matchService = matchService;
         this.clock = clock;
+        this.titleMetaService = titleMetaService;
         this.enabled = enabled;
         this.requestsPerRun = Math.max(0, requestsPerRun);
+        this.metaRequestsPerRun = Math.max(0, metaRequestsPerRun);
+    }
+
+    public DossierBackfillScheduler(JsonStorageService showStorage, MovieStorageService movieStorage,
+                                    TasteProfileService tasteProfileService,
+                                    TasteProfileContextBuilder contextBuilder,
+                                    DossierService dossierService, MatchService matchService, Clock clock,
+                                    boolean enabled, int requestsPerRun) {
+        this(showStorage, movieStorage, tasteProfileService, contextBuilder, dossierService, matchService,
+                clock, null, enabled, requestsPerRun, 0);
     }
 
     @Scheduled(fixedDelayString = "${features.ai-match.backfill.interval-ms:30000}")
@@ -64,7 +85,9 @@ public class DossierBackfillScheduler {
     }
 
     public synchronized int runBackfillBatch() throws IOException {
-        if (!enabled || requestsPerRun == 0 || !dossierService.hasAvailableProvider()) return 0;
+        if (!enabled) return 0;
+        runMetadataBackfill();
+        if (requestsPerRun == 0 || !dossierService.hasAvailableProvider()) return 0;
         Map<String, TitleDossier> cached = dossierService.findAllCached();
         Map<String, BackfillTarget> targets = collectTargets(cached);
         int attempted = 0;
@@ -76,6 +99,7 @@ public class DossierBackfillScheduler {
                 .toList()) {
             if (attempted >= requestsPerRun || !dossierService.hasAvailableProvider()) break;
             if (cached.containsKey(target.key)) continue;
+            if (isBackedOff(target.key, clock.instant())) continue;
 
             boolean dailyLimitReserved = false;
             for (String userId : target.owners) {
@@ -89,12 +113,91 @@ public class DossierBackfillScheduler {
             if (!dailyLimitReserved) continue;
 
             attempted++;
-            if (dossierService.getOrGenerate(target.candidate).isPresent()) generated++;
+            try {
+                if (dossierService.getOrGenerate(target.candidate).isPresent()) {
+                    generated++;
+                    failureBackoff.remove(target.key);
+                } else {
+                    recordFailure(target.key, clock.instant());
+                }
+            } catch (IOException | RuntimeException e) {
+                recordFailure(target.key, clock.instant());
+                log.warn("AI title dossier backfill failed for {}; backing off", target.key, e);
+            }
         }
         if (attempted > 0) {
             log.debug("AI title dossier backfill processed {} title(s); generated {}", attempted, generated);
         }
         return generated;
+    }
+
+    private void runMetadataBackfill() throws IOException {
+        if (titleMetaService == null || metaRequestsPerRun == 0 || !titleMetaService.isConfigured()) return;
+        int attempted = 0;
+        Instant now = clock.instant();
+        for (String key : collectRatedTitleKeys()) {
+            if (attempted >= metaRequestsPerRun) break;
+            if (isBackedOff(metadataFailureBackoff, key, now)) continue;
+            String[] parts = key.split(":", 2);
+            long tmdbId;
+            try {
+                tmdbId = Long.parseLong(parts[1]);
+            } catch (NumberFormatException e) {
+                continue;
+            }
+            if (!titleMetaService.needsRefresh(parts[0], tmdbId)) continue;
+            attempted++;
+            try {
+                if (titleMetaService.refresh(parts[0], tmdbId)) {
+                    metadataFailureBackoff.remove(key);
+                } else {
+                    recordFailure(metadataFailureBackoff, key, now);
+                }
+            } catch (IOException | RuntimeException e) {
+                recordFailure(metadataFailureBackoff, key, now);
+                log.warn("TMDB title metadata backfill failed for {}; backing off", key);
+            }
+        }
+    }
+
+    private Set<String> collectRatedTitleKeys() throws IOException {
+        Set<String> keys = new TreeSet<>();
+        Set<String> userIds = new TreeSet<>(showStorage.listUserIds());
+        userIds.addAll(movieStorage.listUserIds());
+        for (String userId : userIds) {
+            for (TrackedShow show : showStorage.loadForImport(userId)) {
+                if (show != null && show.personalRating != null && show.tmdbId != null && show.tmdbId > 0) {
+                    keys.add(TitleMetaService.key("tv", show.tmdbId));
+                }
+            }
+            for (MovieEntry movie : movieStorage.load(userId)) {
+                if (movie != null && movie.personalRating != null && movie.tmdbId != null && movie.tmdbId > 0) {
+                    keys.add(TitleMetaService.key("movie", movie.tmdbId));
+                }
+            }
+        }
+        return keys;
+    }
+
+    private boolean isBackedOff(String key, Instant now) {
+        return isBackedOff(failureBackoff, key, now);
+    }
+
+    private boolean isBackedOff(Map<String, FailureState> backoff, String key, Instant now) {
+        FailureState state = backoff.get(key);
+        return state != null && state.retryAt().isAfter(now);
+    }
+
+    private void recordFailure(String key, Instant now) {
+        recordFailure(failureBackoff, key, now);
+    }
+
+    private void recordFailure(Map<String, FailureState> backoff, String key, Instant now) {
+        backoff.compute(key, (ignored, previous) -> {
+            int failures = previous == null ? 1 : previous.failures() + 1;
+            long hours = Math.min(24, 1L << Math.min(failures - 1, 5));
+            return new FailureState(failures, now.plus(Duration.ofHours(hours)));
+        });
     }
 
     private Map<String, BackfillTarget> collectTargets(Map<String, TitleDossier> cached) throws IOException {
@@ -151,4 +254,6 @@ public class DossierBackfillScheduler {
 
         private int priority() { return priority; }
     }
+
+    private record FailureState(int failures, Instant retryAt) {}
 }

@@ -38,48 +38,6 @@ class OpenAiCompatibleClientTest {
     }
 
     @Test
-    void sendsRatingExamplesAndParsesOpenAiCompatibleResponse() throws Exception {
-        AtomicReference<String> requestBody = new AtomicReference<>();
-        AtomicReference<String> authorization = new AtomicReference<>();
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/v1/chat/completions", exchange -> {
-            requestBody.set(new String(exchange.getRequestBody().readAllBytes(),
-                    java.nio.charset.StandardCharsets.UTF_8));
-            authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
-            byte[] body = """
-                    {"choices":[{"message":{"content":"{\\"percent\\":82,\\"confidence\\":\\"high\\",\\"reason\\":\\"You rate character-focused science fiction highly, especially Example Show at 9.0. The candidate's premise aligns with that pattern, though your history cannot guarantee enjoyment.\\"}"}}]}
-                    """.getBytes(java.nio.charset.StandardCharsets.UTF_8);
-            exchange.getResponseHeaders().set("Content-Type", "application/json");
-            exchange.sendResponseHeaders(200, body.length);
-            exchange.getResponseBody().write(body);
-            exchange.close();
-        });
-        server.start();
-
-        TasteProfile profile = new TasteProfile(2, 7.5, Map.of(), Map.of(), Map.of(), Map.of(), Map.of(),
-                List.of(
-                        new TasteProfile.RatedTitle("Example Show", "TV", 2021, 9.0, null,
-                                List.of("DO_NOT_SEND_CAST")),
-                        new TasteProfile.RatedTitle("Low Show", "TV", 2018, 6.0, null, List.of())));
-        MatchCandidate candidate = new MatchCandidate(42, "tv", "Murderbot", 2025,
-                List.of("Science Fiction"), List.of(), List.of(),
-                List.of("DO_NOT_SEND_CANDIDATE_CAST"), List.of(), "A security unit protects humans.", null);
-        OpenAiCompatibleClient client = new OpenAiCompatibleClient(
-                "test-provider", "http://127.0.0.1:" + server.getAddress().getPort() + "/v1",
-                "test-key", "test-model", Duration.ofSeconds(5), Duration.ofMinutes(1),
-                new ObjectMapper(), HttpClient.newHttpClient());
-
-        var result = client.score(profile, candidate);
-
-        assertThat(result).isPresent();
-        assertThat(result.orElseThrow().percent()).isEqualTo(82);
-        assertThat(result.orElseThrow().provider()).isEqualTo("test-provider");
-        assertThat(authorization.get()).isEqualTo("Bearer test-key");
-        assertThat(requestBody.get()).contains("Example Show", "Low Show", "Murderbot", "9.0/10", "Science Fiction");
-        assertThat(requestBody.get()).doesNotContain("DO_NOT_SEND");
-    }
-
-    @Test
     void generatesRawDossierTextWithStagePromptsAndConfiguredTokenBudget() throws Exception {
         AtomicReference<String> requestBody = new AtomicReference<>();
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -104,6 +62,61 @@ class OpenAiCompatibleClientTest {
     }
 
     @Test
+    void omitsTemperatureWhenProviderTemperatureIsBlank() throws Exception {
+        AtomicReference<String> requestBody = new AtomicReference<>();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            requestBody.set(new String(exchange.getRequestBody().readAllBytes(),
+                    java.nio.charset.StandardCharsets.UTF_8));
+            respond(exchange, 200, validResponse("OK", "stop"));
+        });
+        server.start();
+
+        assertThat(client("openai", "gpt-test", 2500, Map.of())
+                .generateText("system", "user", 128)).isPresent();
+
+        assertThat(new ObjectMapper().readTree(requestBody.get()).has("temperature")).isFalse();
+    }
+
+    @Test
+    void sendsConfiguredProviderTemperature() throws Exception {
+        AtomicReference<String> requestBody = new AtomicReference<>();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            requestBody.set(new String(exchange.getRequestBody().readAllBytes(),
+                    java.nio.charset.StandardCharsets.UTF_8));
+            respond(exchange, 200, validResponse("OK", "stop"));
+        });
+        server.start();
+
+        assertThat(client("groq", "test-model", 2500, Map.of(), 60, "0.4")
+                .generateText("system", "user", 128)).isPresent();
+
+        assertThat(new ObjectMapper().readTree(requestBody.get()).path("temperature").asDouble())
+                .isEqualTo(0.4);
+    }
+
+    @Test
+    void logsPromptsAndRawResponsesOnlyWhenDebugLoggingIsEnabled() throws Exception {
+        server = singleResponse(200, validResponse("OK", "stop"));
+        attachLogCapture();
+        OpenAiCompatibleClient client = new OpenAiCompatibleClient("groq",
+                "http://127.0.0.1:" + server.getAddress().getPort() + "/v1",
+                "test-key", "test-model", Duration.ofSeconds(5), Duration.ofMinutes(1),
+                new ObjectMapper(), HttpClient.newHttpClient(), true,
+                2500, 5000, 60, Map.of(), 7500, Duration.ofMinutes(2), "");
+
+        assertThat(client.generateText("private system prompt", "private user prompt", 128)).isPresent();
+
+        assertThat(logAppender.list).anySatisfy(event -> assertThat(event.getFormattedMessage())
+                .contains("request prompts", "private system prompt", "private user prompt"));
+        assertThat(logAppender.list).anySatisfy(event -> assertThat(event.getFormattedMessage())
+                .contains("raw response body"));
+        assertThat(logAppender.list).noneSatisfy(event -> assertThat(event.getFormattedMessage())
+                .contains("test-key", "Authorization"));
+    }
+
+    @Test
     void groqGptOssRetriesTruncatedResponseWithDoubleCompletionBudget() throws Exception {
         List<String> requests = new ArrayList<>();
         AtomicInteger call = new AtomicInteger();
@@ -125,40 +138,20 @@ class OpenAiCompatibleClientTest {
         attachLogCapture();
         OpenAiCompatibleClient client = client("groq", "openai/gpt-oss-20b", 2500, Map.of());
 
-        var result = client.score(profile(), candidate());
+        var result = client.generateText("system", "user", 2500);
 
         assertThat(result).isPresent();
-        assertThat(result.orElseThrow().percent()).isEqualTo(81);
+        assertThat(result.orElseThrow().content()).contains("\"percent\":81");
         assertThat(requests).hasSize(2);
         assertThat(new ObjectMapper().readTree(requests.get(0)).path("max_completion_tokens").asInt()).isEqualTo(2500);
         assertThat(new ObjectMapper().readTree(requests.get(1)).path("max_completion_tokens").asInt()).isEqualTo(5000);
         assertThat(new ObjectMapper().readTree(requests.get(0)).path("reasoning_effort").asText()).isEqualTo("low");
         assertThat(logAppender.list).anySatisfy(event -> assertThat(event.getFormattedMessage())
-                .contains("finish_reason=length", "reasoning_tokens=248", "message.content.empty=true",
-                        "rejection=TRUNCATED"));
+                .contains("finish_reason=length", "reasoning_tokens=248", "rejection=TRUNCATED"));
         assertThat(logAppender.list).anySatisfy(event ->
-                assertThat(event.getLevel()).isEqualTo(Level.DEBUG));
+                assertThat(event.getLevel()).isEqualTo(Level.WARN));
         assertThat(logAppender.list).noneSatisfy(event ->
                 assertThat(event.getFormattedMessage()).contains("raw response body"));
-    }
-
-    @Test
-    void parsesFencedStringPercentClampsScoreAndTrimsLongReason() throws Exception {
-        String fenced = """
-                Here is the estimate:
-                ```json
-                {"percent":"104.6","confidence":"MeDiUm","reason":"You loved Example Show at 9.0. You disliked Low Show for its slow pace. Extra words follow here."}
-                ```
-                """;
-        server = singleResponse(200, validResponse(fenced, "stop"));
-        OpenAiCompatibleClient client = client("openai", "gpt-6-luna", 2500, Map.of(), 8);
-
-        var result = client.score(profile(), candidate());
-
-        assertThat(result).isPresent();
-        assertThat(result.orElseThrow().percent()).isEqualTo(100);
-        assertThat(result.orElseThrow().confidence()).isEqualTo("medium");
-        assertThat(result.orElseThrow().reason()).isEqualTo("You loved Example Show at 9.0.");
     }
 
     @Test
@@ -167,37 +160,13 @@ class OpenAiCompatibleClientTest {
         attachLogCapture();
         OpenAiCompatibleClient client = client("groq", "openai/gpt-oss-20b", 2500, Map.of());
 
-        var result = client.score(profile(), candidate());
+        var result = client.generateText("system", "user", 2500);
 
         assertThat(result).isEmpty();
         assertThat(logAppender.list).anySatisfy(event ->
                 assertThat(event.getFormattedMessage()).contains("bad key or no access"));
         assertThat(logAppender.list).anySatisfy(event ->
-                assertThat(event.getLevel()).isEqualTo(Level.DEBUG));
-    }
-
-    @Test
-    void rateLimitCoolsProviderAndFallsBackToNextProvider() throws Exception {
-        server = singleResponse(429, "{\"error\":{\"message\":\"rate limited\"}}",
-                Map.of("Retry-After", "60"));
-        OpenAiCompatibleClient limited = client("groq", "llama-model", 2500, Map.of());
-        AtomicInteger fallbackCalls = new AtomicInteger();
-        MatchScoreProvider fallback = new MatchScoreProvider() {
-            @Override public String name() { return "fallback"; }
-            @Override public java.util.Optional<LlmMatchResult> score(TasteProfile p, MatchCandidate c) {
-                fallbackCalls.incrementAndGet();
-                return java.util.Optional.of(new LlmMatchResult(72, "medium", "Fallback response.", name()));
-            }
-        };
-        MatchProviderChain chain = new MatchProviderChain(List.of(limited, fallback));
-
-        var result = chain.score(profile(), candidate());
-
-        assertThat(result).isPresent();
-        assertThat(result.orElseThrow().provider()).isEqualTo("fallback");
-        assertThat(fallbackCalls).hasValue(1);
-        assertThat(limited.isCoolingDown(java.time.Instant.now())).isTrue();
-        assertThat(limited.rateLimitResponseCount()).isEqualTo(1);
+                assertThat(event.getLevel()).isEqualTo(Level.WARN));
     }
 
     @Test
@@ -211,6 +180,49 @@ class OpenAiCompatibleClientTest {
         assertThat(result).isEmpty();
         assertThat(limited.isCoolingDown(java.time.Instant.now())).isTrue();
         assertThat(limited.rateLimitResponseCount()).isEqualTo(1);
+    }
+
+    @Test
+    void rateLimitWithoutRetryAfterUsesTheDedicatedTwoMinuteCooldown() throws Exception {
+        server = singleResponse(429, "{\"error\":{\"message\":\"rate limited\"}}");
+        OpenAiCompatibleClient limited = client("groq", "llama-model", 2500, Map.of());
+
+        assertThat(limited.generateText("system", "user", 2500)).isEmpty();
+
+        java.time.Instant now = java.time.Instant.now();
+        assertThat(limited.isCoolingDown(now.plusSeconds(90))).isTrue();
+        assertThat(limited.isCoolingDown(now.plusSeconds(180))).isFalse();
+    }
+
+    @Test
+    void http413SkipsThisRequestWithoutStartingProviderCooldown() throws Exception {
+        server = singleResponse(413, "{\"error\":{\"message\":\"too large\"}}");
+        OpenAiCompatibleClient provider = client("groq", "llama-model", 2500, Map.of());
+
+        assertThat(provider.generateText("system", "user", 2500)).isEmpty();
+
+        assertThat(provider.isCoolingDown(java.time.Instant.now())).isFalse();
+        assertThat(provider.lastFailure().httpStatus()).isEqualTo(413);
+    }
+
+    @Test
+    void groqTruncationRetryIsSkippedWhenInputAndDoubledBudgetExceedTheTotalTokenCap() throws Exception {
+        AtomicInteger requests = new AtomicInteger();
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            exchange.getRequestBody().readAllBytes();
+            requests.incrementAndGet();
+            respond(exchange, 200, """
+                    {"choices":[{"finish_reason":"length","message":{"content":""}}],
+                     "usage":{"prompt_tokens":250,"completion_tokens":250}}
+                    """);
+        });
+        server.start();
+        OpenAiCompatibleClient provider = client("groq", "openai/gpt-oss-20b", 2500, Map.of());
+
+        assertThat(provider.generateText("x".repeat(30000), "y".repeat(30000), 2500)).isEmpty();
+
+        assertThat(requests).hasValue(1);
     }
 
     private HttpServer singleResponse(int status, String body) throws Exception {
@@ -240,16 +252,21 @@ class OpenAiCompatibleClientTest {
 
     private OpenAiCompatibleClient client(String name, String model, int maxTokens,
                                           Map<String, Object> params) {
-        return client(name, model, maxTokens, params, 45);
+        return client(name, model, maxTokens, params, 60);
     }
 
     private OpenAiCompatibleClient client(String name, String model, int maxTokens,
                                           Map<String, Object> params, int maxWords) {
+        return client(name, model, maxTokens, params, maxWords, "");
+    }
+
+    private OpenAiCompatibleClient client(String name, String model, int maxTokens,
+                                          Map<String, Object> params, int maxWords, String temperature) {
         return new OpenAiCompatibleClient(name,
                 "http://127.0.0.1:" + server.getAddress().getPort() + "/v1",
                 "test-key", model, Duration.ofSeconds(5), Duration.ofMinutes(1),
                 new ObjectMapper(), HttpClient.newHttpClient(), false,
-                maxTokens, 5000, maxWords, params);
+                maxTokens, 5000, maxWords, params, 7500, Duration.ofMinutes(2), temperature);
     }
 
     private TasteProfile profile() {

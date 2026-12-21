@@ -70,6 +70,7 @@ public class ImportService {
     show.productionStatus = parseProductionStatus(imported.productionStatus);
     show.watchStatus = sourceSection;
     show.imdbRating = imported.imdbRating;
+    show.tmdbRating = imported.tmdbRating;
     show.rtRating = imported.rtRating;
     show.ratingsUpdatedAt = imported.ratingsUpdatedAt;
     show.ratingLastFetched = imported.ratingLastFetched;
@@ -146,6 +147,7 @@ public class ImportService {
       entry.overview = show.overview;
       entry.productionStatus = show.productionStatus == null ? null : show.productionStatus.name();
       entry.imdbRating = show.imdbRating;
+      entry.tmdbRating = show.tmdbRating;
       entry.rtRating = show.rtRating;
       entry.ratingsUpdatedAt = show.ratingsUpdatedAt;
       entry.ratingLastFetched = show.ratingLastFetched;

@@ -97,10 +97,95 @@ class MatchBacktestServiceTest {
     }
 
     @Test
+    void reportsBlendMetricsAndBaselineFromRawPredictionsWithoutRepeatingPredictions() throws Exception {
+        MatchService matchService = mock(MatchService.class);
+        when(matchService.predictForBacktest(eq("test-user"), any(TasteProfile.class), any(MatchCandidate.class)))
+                .thenAnswer(invocation -> {
+                    MatchCandidate candidate = invocation.getArgument(2);
+                    boolean actualLiked = candidate.tmdbId() == 1 || candidate.tmdbId() == 3;
+                    int heuristic = actualLiked ? 20 : 80;
+                    int llm = actualLiked ? 90 : 10;
+                    return new MatchService.BacktestPrediction(llm, "LLM", heuristic, llm);
+                });
+        MatchBacktestService service = new MatchBacktestService(
+                showStorage, movieStorage, tasteProfileService, matchService, 7.0);
+
+        MatchBacktestService.BacktestResult result = service.run("test-user", 4, 2);
+
+        assertThat(result.predictions()).hasSize(4);
+        assertThat(result.predictions()).allSatisfy(prediction -> {
+            assertThat(prediction.heuristicPercent()).isIn(20, 80);
+            assertThat(prediction.llmPercent()).isIn(10, 90);
+        });
+        assertThat(result.blends()).extracting(MatchBacktestService.BlendResult::heuristicWeight)
+                .containsExactly(0.0, 0.15, 0.4, 1.0);
+        assertThat(result.blends().get(0).accuracy()).isEqualTo(1.0);
+        assertThat(result.blends().get(0).brierScore()).isCloseTo(0.01,
+                org.assertj.core.data.Offset.offset(0.0000000001));
+        assertThat(result.blends().get(1).brierScore()).isCloseTo(0.042025,
+                org.assertj.core.data.Offset.offset(0.0000000001));
+        assertThat(result.blends().get(2).brierScore()).isCloseTo(0.1444,
+                org.assertj.core.data.Offset.offset(0.0000000001));
+        assertThat(result.blends().get(3).accuracy()).isZero();
+        assertThat(result.blends().get(3).brierScore()).isCloseTo(0.64,
+                org.assertj.core.data.Offset.offset(0.0000000001));
+        assertThat(result.baselineBrierScore()).isCloseTo(4.0 / 9.0,
+                org.assertj.core.data.Offset.offset(0.0000000001));
+        verify(matchService, org.mockito.Mockito.times(4))
+                .predictForBacktest(eq("test-user"), any(TasteProfile.class), any(MatchCandidate.class));
+    }
+
+    @Test
+    void blendMetricsUseOnlyPredictionsWithAnLlmScore() throws Exception {
+        MatchService matchService = mock(MatchService.class);
+        when(matchService.predictForBacktest(eq("test-user"), any(TasteProfile.class), any(MatchCandidate.class)))
+                .thenAnswer(invocation -> {
+                    MatchCandidate candidate = invocation.getArgument(2);
+                    boolean actualLiked = candidate.tmdbId() == 1 || candidate.tmdbId() == 3;
+                    int heuristic = actualLiked ? 20 : 80;
+                    if (candidate.tmdbId() == 3 || candidate.tmdbId() == 4) {
+                        return new MatchService.BacktestPrediction(heuristic, "HEURISTIC", heuristic, null);
+                    }
+                    int llm = actualLiked ? 90 : 10;
+                    return new MatchService.BacktestPrediction(llm, "LLM", heuristic, llm);
+                });
+        MatchBacktestService service = new MatchBacktestService(
+                showStorage, movieStorage, tasteProfileService, matchService, 7.0);
+
+        MatchBacktestService.BacktestResult result = service.run("test-user", 4, 2);
+
+        assertThat(result.predictions()).hasSize(4);
+        assertThat(result.predictions()).filteredOn(prediction -> prediction.llmPercent() != null).hasSize(2);
+        assertThat(result.blends().get(0).accuracy()).isEqualTo(1.0);
+        assertThat(result.blends().get(0).brierScore()).isCloseTo(0.01,
+                org.assertj.core.data.Offset.offset(0.0000000001));
+        assertThat(result.blends().get(3).accuracy()).isZero();
+        assertThat(result.blends().get(3).brierScore()).isCloseTo(0.64,
+                org.assertj.core.data.Offset.offset(0.0000000001));
+    }
+
+    @Test
+    void omitsBlendMetricsWhenNoPredictionsHaveAnLlmScore() throws Exception {
+        MatchService matchService = mock(MatchService.class);
+        when(matchService.predictForBacktest(eq("test-user"), any(TasteProfile.class), any(MatchCandidate.class)))
+                .thenAnswer(invocation -> {
+                    MatchCandidate candidate = invocation.getArgument(2);
+                    int heuristic = candidate.tmdbId() % 2 == 1 ? 80 : 20;
+                    return new MatchService.BacktestPrediction(heuristic, "HEURISTIC", heuristic, null);
+                });
+        MatchBacktestService service = new MatchBacktestService(
+                showStorage, movieStorage, tasteProfileService, matchService, 7.0);
+
+        MatchBacktestService.BacktestResult result = service.run("test-user", 4, 2);
+
+        assertThat(result.blends()).isEmpty();
+    }
+
+    @Test
     void uncachedPredictionDoesNotWriteMatchCache() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
         Clock clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
-        MatchProviderChain chain = new MatchProviderChain(List.of(), List.of(), List.of());
+        MatchProviderChain chain = new MatchProviderChain(List.of(), List.of());
         DossierService dossierService = new DossierService(showStorage,
                 new TmdbProvider("", "", "", mapper), List.of(), mapper, clock, 1500, "backtest-test");
         TasteProfileContextBuilder contextBuilder = new TasteProfileContextBuilder(
@@ -115,7 +200,7 @@ class MatchBacktestServiceTest {
                 0, 2, 0.6, 0.4, 7.0, 2500, 45, "backtest-v1", false);
         TasteProfile profile = tasteProfileService.build(ratedShows, List.of());
 
-        MatchScoreResult result = matchService.predictForBacktest("test-user", profile,
+        MatchService.BacktestPrediction result = matchService.predictForBacktest("test-user", profile,
                 new MatchCandidate(42, "tv", "Candidate", 2024, List.of(), List.of(),
                         List.of(), List.of(), List.of(), null, 8.0));
 
@@ -134,8 +219,7 @@ class MatchBacktestServiceTest {
         return show;
     }
 
-    private static MatchScoreResult result(int percent) {
-        return new MatchScoreResult(percent, MatchScoreResult.verdictFor(percent), "medium",
-                "Test prediction.", "LLM", "fake", false, Instant.EPOCH);
+    private static MatchService.BacktestPrediction result(int percent) {
+        return new MatchService.BacktestPrediction(percent, "LLM", percent, percent);
     }
 }

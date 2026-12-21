@@ -3,18 +3,33 @@ package com.tvtracker.match;
 import com.tvtracker.model.Actor;
 import com.tvtracker.model.MovieEntry;
 import com.tvtracker.model.TrackedShow;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
+import java.util.function.Function;
 
 @Service
 public class TasteProfileService {
+    private final TitleMetaService titleMetaService;
+
+    @Autowired
+    public TasteProfileService(TitleMetaService titleMetaService) {
+        this.titleMetaService = titleMetaService;
+    }
+
+    public TasteProfileService() {
+        this(null);
+    }
 
     public TasteProfile build(List<TrackedShow> shows, List<MovieEntry> movies) {
         List<RatedItem> rated = new ArrayList<>();
@@ -22,12 +37,15 @@ public class TasteProfileService {
         if (shows != null) {
             for (TrackedShow show : shows) {
                 if (show != null && show.personalRating != null) {
-                    rated.add(new RatedItem(show.personalRating, show.imdbRating,
-                            show.firstAirYear, null, null, null,
-                            names(show.cast), null));
+                    TitleMetaService.TitleMeta meta = titleMetaService == null
+                            ? null : titleMetaService.find("tv", show.tmdbId);
+                    List<String> genres = preferStored(show.matchGenres, meta == null ? List.of() : meta.genres());
+                    List<String> keywords = meta == null ? List.of() : meta.keywords();
+                    rated.add(new RatedItem(show.personalRating, show.firstAirYear,
+                            genres, keywords, names(show.cast)));
                     ratedTitles.add(new TasteProfile.RatedTitle(show.title, "TV", show.firstAirYear,
                             show.personalRating, show.imdbRating, displayNames(show.cast), show.tmdbId,
-                            safeList(show.matchGenres), List.of(), show.overview));
+                            genres, keywords, show.overview));
                 }
             }
         }
@@ -38,11 +56,14 @@ public class TasteProfileService {
                     if (movie.releaseDate != null && movie.releaseDate.length() >= 4) {
                         try { year = Integer.parseInt(movie.releaseDate.substring(0, 4)); } catch (Exception ignored) {}
                     }
-                    rated.add(new RatedItem(movie.personalRating, movie.imdbRating, year,
-                            null, null, null, names(movie.cast), null));
+                    TitleMetaService.TitleMeta meta = titleMetaService == null
+                            ? null : titleMetaService.find("movie", movie.tmdbId);
+                    List<String> genres = preferStored(movie.matchGenres, meta == null ? List.of() : meta.genres());
+                    List<String> keywords = meta == null ? List.of() : meta.keywords();
+                    rated.add(new RatedItem(movie.personalRating, year, genres, keywords, names(movie.cast)));
                     ratedTitles.add(new TasteProfile.RatedTitle(movie.title, "movie", year,
                             movie.personalRating, movie.imdbRating, displayNames(movie.cast), movie.tmdbId,
-                            safeList(movie.matchGenres), List.of(), movie.overview));
+                            genres, keywords, movie.overview));
                 }
             }
         }
@@ -61,14 +82,20 @@ public class TasteProfileService {
                         .add(item.rating()));
         decadeRatings.forEach((decade, ratings) ->
                 yearAffinity.put(decade, ratings.stream().mapToDouble(v -> v - mean).average().orElse(0)));
-        return new TasteProfile(rated.size(), mean, Map.of(), Map.of(), Map.of(),
+        Map<String, Double> genreAffinity = featureAffinity(rated, RatedItem::genres, mean);
+        Map<String, Double> keywordAffinity = featureAffinity(rated, RatedItem::keywords, mean);
+        return new TasteProfile(rated.size(), mean, genreAffinity, keywordAffinity, Map.of(),
                 castAffinity, yearAffinity, ratedTitles);
     }
 
     public String profileHash(TasteProfile profile) {
         try {
-            String source = profile.ratingCount() + "|" + profile.meanRating() + "|" +
-                    profile.genreAffinity() + "|" + profile.castAffinity() + "|" + profile.ratedTitles();
+            List<String> ratedItems = profile.ratedTitles().stream()
+                    .map(title -> canonicalMediaType(title.mediaType()) + "|" + identity(title)
+                            + "|" + title.rating())
+                    .sorted(Comparator.naturalOrder())
+                    .toList();
+            String source = profile.ratingCount() + "\n" + String.join("\n", ratedItems);
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             byte[] bytes = digest.digest(source.getBytes(StandardCharsets.UTF_8));
             StringBuilder hash = new StringBuilder();
@@ -77,6 +104,17 @@ public class TasteProfileService {
         } catch (Exception e) {
             throw new IllegalStateException("Could not hash taste profile", e);
         }
+    }
+
+    private static String identity(TasteProfile.RatedTitle title) {
+        if (title.tmdbId() != null) return "id:" + title.tmdbId();
+        String normalizedTitle = title.title() == null ? ""
+                : title.title().trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
+        return "title:" + normalizedTitle + "|year:" + (title.year() == null ? "" : title.year());
+    }
+
+    private static String canonicalMediaType(String mediaType) {
+        return "movie".equalsIgnoreCase(mediaType) ? "movie" : "tv";
     }
 
     private Map<String, Double> weightedAffinity(List<RatedItem> rated,
@@ -103,7 +141,29 @@ public class TasteProfileService {
                 .toList();
     }
 
-    private record RatedItem(double rating, String imdbRating, Integer year,
-                             String genre, String keyword, String creator,
-                             List<String> cast, String network) {}
+    private static List<String> preferStored(List<String> stored, List<String> fallback) {
+        List<String> values = safeList(stored);
+        return values.isEmpty() ? safeList(fallback) : values;
+    }
+
+    private static Map<String, Double> featureAffinity(List<RatedItem> rated,
+                                                       Function<RatedItem, List<String>> features,
+                                                       double mean) {
+        Map<String, List<Double>> deviations = new TreeMap<>();
+        for (RatedItem item : rated) {
+            features.apply(item).stream()
+                    .filter(value -> value != null && !value.isBlank())
+                    .map(value -> value.trim().toLowerCase(Locale.ROOT))
+                    .distinct()
+                    .forEach(value -> deviations.computeIfAbsent(value, ignored -> new ArrayList<>())
+                            .add(item.rating() - mean));
+        }
+        Map<String, Double> affinity = new LinkedHashMap<>();
+        deviations.forEach((feature, values) -> affinity.put(feature,
+                values.stream().mapToDouble(Double::doubleValue).average().orElse(0)));
+        return affinity;
+    }
+
+    private record RatedItem(double rating, Integer year, List<String> genres,
+                             List<String> keywords, List<String> cast) {}
 }

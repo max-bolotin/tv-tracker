@@ -344,6 +344,7 @@ public class DataImportService {
                 continue;
             }
             if (show.imdbRating == null) show.imdbRating = existing.imdbRating;
+            if (show.tmdbRating == null) show.tmdbRating = existing.tmdbRating;
             if (show.rtRating == null) show.rtRating = existing.rtRating;
             if (show.ratingsUpdatedAt == null) show.ratingsUpdatedAt = existing.ratingsUpdatedAt;
             if (show.ratingLastFetched == null) show.ratingLastFetched = existing.ratingLastFetched;

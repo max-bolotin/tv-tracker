@@ -508,6 +508,7 @@ body {
 .seasons-count { font-size: 0.75rem; color: var(--text-secondary); }
 .card-ratings { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.1rem; }
 .rating-imdb { font-size: 0.7rem; color: #f5c518; }
+.rating-tmdb { font-size: 0.7rem; color: #01b4e4; }
 .rating-rt   { font-size: 0.7rem; color: #fa320a; }
 .delete-btn {
   position: absolute;
@@ -763,6 +764,11 @@ body {
   margin-top: 0.85rem;
   min-height: 44px;
 }
+.match-privacy-notice {
+  margin: 0 0 0.4rem;
+  color: var(--text-secondary);
+  font-size: 0.7rem;
+}
 .match-button,
 .match-recalculate,
 .match-error button {
@@ -962,6 +968,15 @@ body {
   text-decoration: none;
   line-height: 1.2;
 }
+.rating-tmdb {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  color: #01b4e4;
+  line-height: 1.2;
+}
+.modal-ratings .rating-tmdb { font-size: 0.85rem; }
 .rating-imdb { font-size: 0.8rem; color: #f5c518; }
 .rating-rt   { font-size: 0.8rem; color: #fa320a; }
 .modal-ratings .rating-imdb { font-size: 0.85rem; color: #f5c518; }

@@ -4,6 +4,7 @@ import com.tvtracker.model.CurrentUser;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class FeatureAccessServiceTest {
     @Test
@@ -26,5 +27,12 @@ class FeatureAccessServiceTest {
         FeatureAccessService access = new FeatureAccessService(false, "ALL");
         assertThat(access.canUse(new CurrentUser("u", null, null, null, UserPlan.PREMIUM),
                 Feature.AI_MATCH)).isFalse();
+    }
+
+    @Test
+    void unknownModeFailsDuringConstruction() {
+        assertThatThrownBy(() -> new FeatureAccessService(true, "unexpected"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("features.ai-match.mode");
     }
 }

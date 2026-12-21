@@ -66,6 +66,7 @@ export interface TrackedShow {
   seasons: Season[];
   cast?: Actor[];
   imdbRating?: string;
+  tmdbRating?: number | null;
   rtRating?: string;
   personalRating?: number | null;
 }

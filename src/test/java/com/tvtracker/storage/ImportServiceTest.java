@@ -47,6 +47,7 @@ class ImportServiceTest {
     entry.overview = "Snapshot overview";
     entry.productionStatus = "ENDED";
     entry.imdbRating = "8.4";
+    entry.tmdbRating = 7.6;
     entry.rtRating = "95%";
     entry.ratingsUpdatedAt = "2026-10-01";
     entry.ratingLastFetched = "2026-10-02";
@@ -68,6 +69,7 @@ class ImportServiceTest {
     assertEquals("Snapshot overview", imported.overview);
     assertEquals(ProductionStatus.ENDED, imported.productionStatus);
     assertEquals("8.4", imported.imdbRating);
+    assertEquals(7.6, imported.tmdbRating);
     assertEquals("95%", imported.rtRating);
     assertEquals("2026-10-01", imported.ratingsUpdatedAt);
     assertEquals("2026-10-02", imported.ratingLastFetched);
@@ -86,6 +88,7 @@ class ImportServiceTest {
     original.firstAirYear = 2023;
     original.totalSeasons = 2;
     original.imdbRating = "8.4";
+    original.tmdbRating = 7.6;
     original.rtRating = "95%";
     original.ratingsUpdatedAt = "2026-10-01";
     original.ratingLastFetched = "2026-10-02";
@@ -104,6 +107,7 @@ class ImportServiceTest {
     TrackedShow restored = new ImportService().resolve(serialized).shows().getFirst();
 
     assertEquals(original.imdbRating, restored.imdbRating);
+    assertEquals(original.tmdbRating, restored.tmdbRating);
     assertEquals(original.rtRating, restored.rtRating);
     assertEquals(original.ratingsUpdatedAt, restored.ratingsUpdatedAt);
     assertEquals(original.ratingLastFetched, restored.ratingLastFetched);

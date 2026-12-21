@@ -29,39 +29,71 @@ npm run dev
 ```
 Then open http://localhost:5173
 
+### OMDb key for local development
+
+Spring Boot imports the repository-root `.env` as a properties file, and `.env` is ignored by Git. Add your existing OMDb key there (without quotes), then restart the Spring Boot backend:
+
+```properties
+OMDB_API_KEY=your_omdb_key
+```
+
+At startup, `OMDb provider configured` confirms that the key was detected; the key itself is never logged. If the startup log says the key is not configured, check that `.env` is in the repository root and that the backend was restarted.
+
 ## Configuration
 
 | Property | Default | Description |
 |---|---|---|
 | `app.storage.path` | `./data/users/` | Per-user JSON files directory (files named `<userId>.json`) |
 | `app.tmdb.api-key` | *(empty)* | TMDB API key — set via env var `TMDB_API_KEY` |
+| `app.omdb.api-key` | *(empty)* | OMDb API key for IMDb/Rotten Tomatoes ratings — set via env var `OMDB_API_KEY` |
 | `app.scheduler.cron` | `0 0 3 * * *` | Daily update check schedule |
 | `features.ai-match.enabled` | `true` | Enables the AI match feature |
 | `features.ai-match.mode` | `ALL` | `ALL` or `PREMIUM` account access mode |
 | `features.ai-match.min-ratings` | `10` | Rated shows required before heuristic matching |
 | `features.ai-match.providers` | `groq,gemini,openai,openrouter` | Comma-separated OpenAI-compatible provider fallback order |
-| `features.ai-match.debug-logging` | `false` | When enabled, logs provider/model, response status and parsed score/reason (never the prompt or API key) |
+| `features.ai-match.debug-logging` | `false` | When enabled, prompts and raw provider response bodies may be logged at DEBUG; API keys and Authorization headers are never logged |
 | `features.ai-match.cache-ttl` | `P30D` | Match score cache lifetime |
 | `features.ai-match.cooldown` | `PT5S` | Per-user, per-item POST cooldown |
-| `features.ai-match.provider-cooldown` | `PT10M` | Default provider cooldown after HTTP 429/5xx |
-| `features.ai-match.llm-daily-limit` | `10` | Maximum LLM calls per user per day |
-| `features.ai-match.heuristic-weight` | `0.6` | Final score heuristic weight |
-| `features.ai-match.llm-weight` | `0.4` | Final score LLM weight |
+| `features.ai-match.provider-cooldown` | `PT10M` | Provider cooldown after HTTP 5xx and hard failures |
+| `features.ai-match.rate-limit-cooldown` | `PT2M` | Provider cooldown for HTTP 429 without `Retry-After` |
+| `features.ai-match.max-reason-words` | `60` | Maximum words in a generated match reason |
+| `features.ai-match.groq.max-total-tokens` | `7500` | Groq input-plus-completion token ceiling used to decide whether to retry a truncated response |
+| `features.ai-match.llm-daily-limit` | `1000` | AI match computations per user per day |
+| `features.ai-match.backfill.daily-limit` | `60` | Daily AI budget reserved for dossier backfill per user |
+| `features.ai-match.backfill.meta-requests-per-run` | `5` | TMDB-only title metadata fetches per run (`AI_MATCH_BACKFILL_META_REQUESTS_PER_RUN`; cached 180 days; no AI budget used) |
+| `features.ai-match.heuristic-weight` | `0.15` | Final score heuristic weight |
+| `features.ai-match.llm-weight` | `0.85` | Final score LLM weight |
 
 AI match provider environment variables:
 
-| Provider | Default API base URL (override env var) | API key env var | Model env var | Timeout env var | Get a key |
-|---|---|---|---|---|---|
-| Groq | `https://api.groq.com/openai/v1` (`GROQ_BASE_URL`) | `GROQ_API_KEY` | `GROQ_MODEL` | `GROQ_TIMEOUT` | [Groq console](https://console.groq.com/keys) |
-| Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` (`GEMINI_BASE_URL`) | `GEMINI_API_KEY` | `GEMINI_MODEL` | `GEMINI_TIMEOUT` | [Google AI Studio](https://aistudio.google.com/app/apikey) |
-| OpenAI | `https://api.openai.com/v1` (`OPENAI_BASE_URL`) | `OPENAI_API_KEY` | `OPENAI_MODEL` | `OPENAI_TIMEOUT` | [OpenAI API keys](https://platform.openai.com/api-keys) |
-| OpenRouter | `https://openrouter.ai/api/v1` (`OPENROUTER_BASE_URL`) | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL` | `OPENROUTER_TIMEOUT` | [OpenRouter keys](https://openrouter.ai/keys) |
+| Provider | Default API base URL (override env var) | API key env var | Model env var | Timeout env var | Optional temperature env var | Get a key |
+|---|---|---|---|---|---|---|
+| Groq | `https://api.groq.com/openai/v1` (`GROQ_BASE_URL`) | `GROQ_API_KEY` | `GROQ_MODEL` | `GROQ_TIMEOUT` | `GROQ_TEMPERATURE` | [Groq console](https://console.groq.com/keys) |
+| Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` (`GEMINI_BASE_URL`) | `GEMINI_API_KEY` | `GEMINI_MODEL` | `GEMINI_TIMEOUT` | `GEMINI_TEMPERATURE` | [Google AI Studio](https://aistudio.google.com/app/apikey) |
+| OpenAI | `https://api.openai.com/v1` (`OPENAI_BASE_URL`) | `OPENAI_API_KEY` | `OPENAI_MODEL` | `OPENAI_TIMEOUT` | `OPENAI_TEMPERATURE` | [OpenAI API keys](https://platform.openai.com/api-keys) |
+| OpenRouter | `https://openrouter.ai/api/v1` (`OPENROUTER_BASE_URL`) | `OPENROUTER_API_KEY` | `OPENROUTER_MODEL` | `OPENROUTER_TIMEOUT` | `OPENROUTER_TEMPERATURE` | [OpenRouter keys](https://openrouter.ai/keys) |
 
-The API base URLs are configured by default. Each enabled provider also needs its API key and a model ID in environment variables; the app deliberately does not assume model IDs remain current. For local debugging, set `AI_MATCH_DEBUG_LOGGING=true` to log the provider/model, HTTP status, parsed percentage, confidence and short response reason. It does not log prompts, credentials or user identifiers. Set the key and model values in your local process environment or `.env` properties file, then restart Spring Boot. For example, provide `GROQ_API_KEY` and `GROQ_MODEL`, and/or `GEMINI_API_KEY` and `GEMINI_MODEL`; your existing API keys are not enough until a model ID is configured too.
+Provider temperatures use `features.ai-match.<provider>.temperature`. Groq, Gemini, and OpenRouter default to `0.3`; OpenAI defaults to blank and omits the parameter. Override them with `GROQ_TEMPERATURE`, `GEMINI_TEMPERATURE`, `OPENROUTER_TEMPERATURE`, or `OPENAI_TEMPERATURE`. These settings also apply to user-provided clients. The API base URLs are configured by default. Each enabled provider also needs its API key and a model ID in environment variables; the app deliberately does not assume model IDs remain current. For local debugging, set `AI_MATCH_DEBUG_LOGGING=true` to enable DEBUG logging of prompts and raw response bodies. This can include title and rating data sent to the provider; never enable it in production unless that exposure is acceptable. API keys and Authorization headers are never logged. Set key, model, and optional temperature values in your local process environment or `.env` properties file, then restart Spring Boot.
 
 To add another provider, add its environment-backed settings to `application.properties`, add it to `features.ai-match.providers`, and configure a named `OpenAiCompatibleClient` in `MatchProviderChain`. Providers missing a key or model are skipped. At startup, the active provider names are logged; if none are configured, the app warns that predictions are heuristic-only.
 
 If `TMDB_API_KEY` is not set, metadata calls fall back to TVMaze where possible.
+
+### AI Match backtest
+
+The backtest runs with isolated storage under `target/ai-match-backtest/`; it does not edit the normal user files. Copy a local user's show JSON into `users/`, the matching movie JSON into `movies/`, and optionally `title-dossiers.json` into `users/`. For example:
+
+```powershell
+Copy-Item .\data\users\<user-id>.json .\target\ai-match-backtest\users\<user-id>.json
+Copy-Item .\data\movies\<user-id>.json .\target\ai-match-backtest\movies\<user-id>.json
+Copy-Item .\data\users\title-dossiers.json .\target\ai-match-backtest\users\title-dossiers.json
+$env:SPRING_PROFILES_ACTIVE = "local,ai-match-backtest"
+$env:AI_MATCH_BACKTEST_USER_ID = "<user-id>"
+$env:AI_MATCH_BACKTEST_LIMIT = "30"
+mvn spring-boot:run
+```
+
+The dossier file is optional; the backtest can generate missing dossiers when providers are configured. It records the raw heuristic and LLM percentages for each prediction, then reports accuracy and Brier scores for heuristic weights `0.0`, `0.15`, `0.4`, and `1.0` using only predictions with an LLM score (`blendN` in the summary log), plus a leave-one-out baseline Brier score that predicts the user's rated-at-or-above-threshold share from the remaining titles (50% if none remain). These comparisons reuse the same predictions and make no extra LLM calls.
 
 Upload limits and configuration
 
@@ -89,7 +121,7 @@ services:
       - MAX_SWALLOW_SIZE=104857600
 ```
 
-OCI (Compute / Container Instances): set the same environment variables in the container configuration or in your deployment manifest. For OCI Container Engine (OKE), include them in the Pod/Deployment env section.
+OCI: provide `OMDB_API_KEY` as a runtime environment variable. For Container Instances, add it to the instance's Environment Variables. For a Compute VM running the app as a systemd service, put it in a protected environment file referenced by the service's `EnvironmentFile=` setting, then restart the service. For OKE, expose it to the Pod through a Kubernetes Secret using `secretKeyRef`. Prefer OCI Vault or another secret manager; do not commit the key in an image, manifest, or repository file.
 
 API Endpoints
 

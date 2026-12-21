@@ -36,4 +36,18 @@ class HeuristicMatchScorerTest {
         assertThat(result.percent()).isBetween(5, 95);
         assertThat(result.reason()).contains("Bryan Cranston");
     }
+
+    @Test
+    void appliesCappedGenreAffinityToCandidateScore() {
+        HeuristicMatchScorer scorer = new HeuristicMatchScorer(1);
+        TasteProfile profile = new TasteProfile(1, 5.0, Map.of("science fiction", 10.0),
+                Map.of(), Map.of(), Map.of(), Map.of());
+
+        HeuristicScoreResult result = scorer.score(profile,
+                new MatchCandidate(1, "tv", "Candidate", 2024,
+                        java.util.List.of("Science Fiction"), null, null, null, null, null, null));
+
+        assertThat(result.percent()).isEqualTo(62);
+        assertThat(result.reason()).contains("Science Fiction");
+    }
 }

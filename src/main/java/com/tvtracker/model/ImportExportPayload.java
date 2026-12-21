@@ -41,6 +41,9 @@ public class ImportExportPayload {
         @JsonProperty("imdb_rating")
         @JsonAlias("imdbRating")
         public String imdbRating;
+        @JsonProperty("tmdb_rating")
+        @JsonAlias("tmdbRating")
+        public Double tmdbRating;
         @JsonProperty("rt_rating")
         @JsonAlias("rtRating")
         public String rtRating;

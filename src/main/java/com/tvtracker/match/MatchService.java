@@ -20,11 +20,15 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class MatchService {
     private static final Logger log = LoggerFactory.getLogger(MatchService.class);
+    private static final Duration RECENT_RESULT_TTL = Duration.ofMinutes(2);
+    private static final Duration LAST_POST_RETENTION = Duration.ofHours(1);
     private final JsonStorageService showStorage;
     private final MovieStorageService movieStorage;
     private final MetadataService metadata;
@@ -50,6 +54,8 @@ public class MatchService {
     private final boolean debugLogging;
     private final Map<String, Integer> dailyCalls = new ConcurrentHashMap<>();
     private final Map<String, Instant> lastPost = new ConcurrentHashMap<>();
+    private final Map<String, RecentResult> recentHeuristicResults = new ConcurrentHashMap<>();
+    private final Map<String, CompletableFuture<MatchScoreResult>> inFlight = new ConcurrentHashMap<>();
     private volatile LocalDate callDate;
 
     @Autowired
@@ -68,12 +74,12 @@ public class MatchService {
                         @Value("${features.ai-match.cache-ttl:P30D}") Duration cacheTtl,
                         @Value("${features.ai-match.cooldown:PT5S}") Duration cooldown,
                         @Value("${features.ai-match.llm-daily-limit:1000}") int llmDailyLimit,
-                        @Value("${features.ai-match.backfill.daily-limit:10}") int backfillDailyLimit,
-                        @Value("${features.ai-match.heuristic-weight:0.6}") double heuristicWeight,
-                        @Value("${features.ai-match.llm-weight:0.4}") double llmWeight,
+                        @Value("${features.ai-match.backfill.daily-limit:60}") int backfillDailyLimit,
+                        @Value("${features.ai-match.heuristic-weight:0.15}") double heuristicWeight,
+                        @Value("${features.ai-match.llm-weight:0.85}") double llmWeight,
                         @Value("${features.ai-match.liked-threshold:7.0}") double likedThreshold,
                         @Value("${features.ai-match.judgment.max-output-tokens:2500}") int judgmentMaxOutputTokens,
-                        @Value("${features.ai-match.max-reason-words:45}") int maxReasonWords,
+                        @Value("${features.ai-match.max-reason-words:60}") int maxReasonWords,
                         @Value("${features.ai-match.judgment.prompt-version:stage-b-v1}") String promptVersion,
                         @Value("${features.ai-match.debug-logging:false}") boolean debugLogging) {
         this.showStorage = showStorage;
@@ -108,12 +114,20 @@ public class MatchService {
                 + ":" + userProviderSettings.cacheFingerprint(userId);
         String normalizedMediaType = "movie".equalsIgnoreCase(mediaType) ? "movie" : "tv";
         String key = key(userId, normalizedMediaType, tmdbId, profileHash, promptVersion);
-        return cache.find(key, cacheTtl).map(entry -> withCached(entry.result(), true));
+        Optional<MatchScoreResult> cached = cache.find(key, cacheTtl).map(entry -> withCached(entry.result(), true));
+        if (cached.isPresent()) return cached;
+        RecentResult recent = recentHeuristicResults.get(key);
+        if (recent == null || !recent.expiresAt().isAfter(clock.instant())) {
+            if (recent != null) recentHeuristicResults.remove(key, recent);
+            return Optional.empty();
+        }
+        return Optional.of(withCached(recent.result(), true));
     }
 
     public MatchScoreResult compute(String userId, long tmdbId, String mediaType, boolean refresh)
             throws IOException {
         if (tmdbId <= 0) throw new IllegalArgumentException("A positive tmdbId is required");
+        pruneLastPosts(clock.instant());
         String normalizedMediaType = "movie".equalsIgnoreCase(mediaType) ? "movie" : "tv";
         TasteProfile profile = loadProfile(userId);
         String profileHash = tasteProfileService.profileHash(profile)
@@ -124,23 +138,54 @@ public class MatchService {
             if (cached.isPresent()) return withCached(cached.get().result(), true);
         }
 
+        CompletableFuture<MatchScoreResult> created = new CompletableFuture<>();
+        CompletableFuture<MatchScoreResult> existing = inFlight.putIfAbsent(key, created);
+        if (existing != null) return await(existing);
+        try {
+            MatchScoreResult result = computeSingle(userId, tmdbId, normalizedMediaType, profile,
+                    profileHash, key);
+            created.complete(result);
+            return result;
+        } catch (IOException | RuntimeException | Error e) {
+            created.completeExceptionally(e);
+            throw e;
+        } finally {
+            inFlight.remove(key, created);
+        }
+    }
+
+    private MatchScoreResult computeSingle(String userId, long tmdbId, String mediaType, TasteProfile profile,
+                                           String profileHash, String key) throws IOException {
         Instant now = clock.instant();
-        String postKey = userId + ":" + normalizedMediaType + ":" + tmdbId;
+        String postKey = userId + ":" + mediaType + ":" + tmdbId;
         Instant last = lastPost.get(postKey);
-        if (!refresh && last != null && last.plus(cooldown).isAfter(now)) {
+        if (last != null && last.plus(cooldown).isAfter(now)) {
             Optional<MatchCacheEntry> existing = cache.find(key, cacheTtl);
             if (existing.isPresent()) return withCached(existing.get().result(), true);
+            RecentResult recent = recentHeuristicResults.get(key);
+            if (recent != null && recent.expiresAt().isAfter(now)) {
+                return withCached(recent.result(), true);
+            }
+            if (recent != null) recentHeuristicResults.remove(key, recent);
+            Duration remaining = Duration.between(now, last.plus(cooldown));
+            long retryAfter = Math.max(1, remaining.getSeconds() + (remaining.getNano() > 0 ? 1 : 0));
+            throw new MatchRateLimitException(retryAfter);
         }
         lastPost.put(postKey, now);
 
-        MatchCandidate candidate = loadCandidate(normalizedMediaType, tmdbId);
+        MatchCandidate candidate;
+        try {
+            candidate = loadCandidate(mediaType, tmdbId);
+        } catch (CandidateUnavailableException e) {
+            lastPost.remove(postKey, now);
+            throw e;
+        }
         HeuristicScoreResult heuristic = heuristicScorer.score(profile, candidate);
         if (heuristic.insufficientData()) {
             MatchScoreResult insufficient = new MatchScoreResult(50, "UNSURE", "low",
                     heuristic.reason(), "HEURISTIC", null, false, now,
                     heuristic.ratingCount(), heuristic.minRatings());
-            cache.put(new MatchCacheEntry(key, userId, normalizedMediaType + ":" + tmdbId,
-                    profileHash, insufficient, now.plus(cacheTtl)));
+            recentHeuristicResults.put(key, new RecentResult(insufficient, now.plus(RECENT_RESULT_TTL)));
             return insufficient;
         }
 
@@ -151,51 +196,90 @@ public class MatchService {
             result = heuristicResult(heuristic, null, false, now,
                     "The app's daily AI limit has been reached. Try again tomorrow.");
         } else {
-            JudgmentOutcome outcome = judge(userId, profile, candidate);
-            if (outcome.judgment() != null) {
-                ProviderJudgment judgment = outcome.judgment();
-                MatchJudgmentParser.ParsedJudgment response = judgment.parsed();
-                int percent = clamp((int) Math.round(
-                        heuristic.percent() * heuristicWeight + response.percent() * llmWeight));
-                String reason = trimReason(response.reason());
-                result = new MatchScoreResult(percent, MatchScoreResult.verdictFor(percent),
-                        response.confidence(), reason, "LLM", judgment.provider(), false, now);
-                analysis = response.analysis();
-                if (debugLogging) {
-                    log.debug("AI match analysis provider={} analysis={}", judgment.provider(), analysis);
+            try {
+                JudgmentOutcome outcome = judge(userId, profile, candidate);
+                if (outcome.judgment() != null) {
+                    ProviderJudgment judgment = outcome.judgment();
+                    MatchJudgmentParser.ParsedJudgment response = judgment.parsed();
+                    int percent = clamp((int) Math.round(
+                            heuristic.percent() * heuristicWeight + response.percent() * llmWeight));
+                    String reason = trimReason(response.reason());
+                    result = new MatchScoreResult(percent, MatchScoreResult.verdictFor(percent),
+                            response.confidence(), reason, "LLM", judgment.provider(), false, now);
+                    analysis = response.analysis();
+                    if (debugLogging) {
+                        log.debug("AI match analysis provider={} analysis={}", judgment.provider(), analysis);
+                    }
+                } else {
+                    log.warn("AI match providers exhausted; using heuristic result");
+                    result = heuristicResult(heuristic, null, false, now, outcome.warning());
                 }
-            } else {
-                log.debug("AI match providers exhausted; using heuristic result");
-                result = heuristicResult(heuristic, null, false, now, outcome.warning());
+            } catch (MatchInputTooLargeException e) {
+                log.warn("AI match input exceeds the token budget; using heuristic result");
+                result = heuristicResult(heuristic, null, false, now,
+                        "Your rating profile is too large for the AI input limit. This is a heuristic estimate.");
             }
         }
         if ("LLM".equals(result.source())) {
-            cache.put(new MatchCacheEntry(key, userId, normalizedMediaType + ":" + tmdbId,
+            cache.put(new MatchCacheEntry(key, userId, mediaType + ":" + tmdbId,
                     profileHash, result, now.plus(cacheTtl), analysis));
+        } else {
+            recentHeuristicResults.put(key, new RecentResult(result, now.plus(RECENT_RESULT_TTL)));
         }
         return result;
     }
 
-    public MatchScoreResult predictForBacktest(String userId, TasteProfile profile, MatchCandidate candidate)
+    private MatchScoreResult await(CompletableFuture<MatchScoreResult> future) throws IOException {
+        try {
+            return future.join();
+        } catch (CompletionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof IOException ioException) throw ioException;
+            if (cause instanceof RuntimeException runtimeException) throw runtimeException;
+            if (cause instanceof Error error) throw error;
+            throw new IOException("Concurrent AI match computation failed", cause);
+        }
+    }
+
+    private void pruneLastPosts(Instant now) {
+        Instant cutoff = now.minus(LAST_POST_RETENTION);
+        lastPost.entrySet().removeIf(entry -> entry.getValue().isBefore(cutoff));
+        recentHeuristicResults.entrySet().removeIf(entry ->
+                !entry.getValue().expiresAt().isAfter(now));
+    }
+
+    public BacktestPrediction predictForBacktest(String userId, TasteProfile profile, MatchCandidate candidate)
             throws IOException {
         Instant now = clock.instant();
         HeuristicScoreResult heuristic = heuristicScorer.score(profile, candidate);
         if (heuristic.insufficientData()) {
-            return new MatchScoreResult(50, "UNSURE", "low", heuristic.reason(), "HEURISTIC", null,
-                    false, now, heuristic.ratingCount(), heuristic.minRatings());
+            return new BacktestPrediction(50, "HEURISTIC", heuristic.percent(), null);
         }
-        if (!llmCallAllowed(userId, now)) return heuristicResult(heuristic, null, false, now);
+        if (!llmCallAllowed(userId, now)) {
+            MatchScoreResult result = heuristicResult(heuristic, null, false, now);
+            return new BacktestPrediction(result.percent(), result.source(), heuristic.percent(), null);
+        }
 
-        JudgmentOutcome outcome = judge(userId, profile, candidate);
-        if (outcome.judgment() == null) return heuristicResult(heuristic, null, false, now, outcome.warning());
+        JudgmentOutcome outcome;
+        try {
+            outcome = judge(userId, profile, candidate);
+        } catch (MatchInputTooLargeException e) {
+            log.warn("AI match input exceeds the token budget; using heuristic result");
+            return new BacktestPrediction(heuristic.percent(), "HEURISTIC", heuristic.percent(), null);
+        }
+        if (outcome.judgment() == null) {
+            MatchScoreResult result = heuristicResult(heuristic, null, false, now, outcome.warning());
+            return new BacktestPrediction(result.percent(), result.source(), heuristic.percent(), null);
+        }
 
         ProviderJudgment judgment = outcome.judgment();
         MatchJudgmentParser.ParsedJudgment response = judgment.parsed();
         int percent = clamp((int) Math.round(
                 heuristic.percent() * heuristicWeight + response.percent() * llmWeight));
-        return new MatchScoreResult(percent, MatchScoreResult.verdictFor(percent), response.confidence(),
-                trimReason(response.reason()), "LLM", judgment.provider(), false, now);
+        return new BacktestPrediction(percent, "LLM", heuristic.percent(), response.percent());
     }
+
+    public record BacktestPrediction(int percent, String source, int heuristicPercent, Integer llmPercent) {}
 
     public long rateLimitResponseCount() {
         return providerChain.rateLimitResponseCount();
@@ -234,10 +318,6 @@ public class MatchService {
             return new JudgmentOutcome(null,
                     "Your saved AI provider returned an invalid response. Test or edit it in provider settings.");
         }
-    }
-
-    public void checkCooldown(String userId, long tmdbId, String mediaType) throws IOException {
-        // Cooldown is applied in compute; retained as a separate hook for controller tests.
     }
 
     private synchronized boolean llmCallAllowed(String userId, Instant now) {
@@ -291,8 +371,7 @@ public class MatchService {
                     actorNames(show.cast), show.matchNetworks, show.overview,
                     parseImdb(show.imdbRating));
         } catch (Exception e) {
-            return new MatchCandidate(tmdbId, mediaType, "Unknown title",
-                    null, List.of(), List.of(), List.of(), List.of(), List.of(), null, null);
+            throw new CandidateUnavailableException(tmdbId, mediaType, e);
         }
     }
 
@@ -350,4 +429,6 @@ public class MatchService {
     private record ProviderJudgment(String provider, MatchJudgmentParser.ParsedJudgment parsed) {}
 
     private record JudgmentOutcome(ProviderJudgment judgment, String warning) {}
+
+    private record RecentResult(MatchScoreResult result, Instant expiresAt) {}
 }

@@ -98,7 +98,7 @@ class MatchServiceJudgmentTest {
                   "reason":"You tend to favor character-led stories, as shown by Example One and Example Two. Example Three rated lower because its pacing was slow, while this title's available metadata does not establish that weakness; the estimate is promising but still uncertain."
                 }
                 """);
-        MatchProviderChain chain = new MatchProviderChain(List.of(),
+        MatchProviderChain chain = new MatchProviderChain(
                 List.of(dossierProvider), List.of(invalidJudgment, validJudgment));
         DossierService dossiers = new DossierService(showStorage, new TmdbProvider("", "", "", mapper),
                 chain.dossierProviders(), mapper, clock, 1500, "test-dossier-v1");
@@ -188,8 +188,7 @@ class MatchServiceJudgmentTest {
 
         FakeProvider dossierProvider = new FakeProvider("groq", validDossier());
         FakeProvider invalidBuiltIn = new FakeProvider("gemini", "not-json");
-        MatchProviderChain chain = new MatchProviderChain(List.of(),
-                List.of(dossierProvider), List.of(invalidBuiltIn));
+        MatchProviderChain chain = new MatchProviderChain(List.of(dossierProvider), List.of(invalidBuiltIn));
         DossierService dossiers = new DossierService(showStorage, new TmdbProvider("", "", "", mapper),
                 chain.dossierProviders(), mapper, clock, 1500, "test-dossier-v1");
         TasteProfileContextBuilder contextBuilder = new TasteProfileContextBuilder(

@@ -28,4 +28,31 @@ describe('ShowCard', () => {
 
     expect(onDelete).toHaveBeenCalledOnce();
   });
+
+  it('shows TMDB rating as a labeled fallback when IMDb rating is unavailable', () => {
+    render(
+      <ShowCard
+        show={{ ...show, tmdbRating: 7.8 }}
+        onClick={vi.fn()}
+        onDelete={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('TMDB 7.8')).toBeInTheDocument();
+  });
+
+  it('prefers IMDb rating over the TMDB fallback', () => {
+    render(
+      <ShowCard
+        show={{ ...show, imdbRating: '8.2', tmdbRating: 7.8 }}
+        onClick={vi.fn()}
+        onDelete={vi.fn()}
+        onRefresh={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText('IMDb 8.2')).toBeInTheDocument();
+    expect(screen.queryByText('TMDB 7.8')).not.toBeInTheDocument();
+  });
 });

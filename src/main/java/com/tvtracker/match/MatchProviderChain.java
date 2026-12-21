@@ -15,13 +15,11 @@ import java.util.List;
 @Service
 public class MatchProviderChain {
     private static final Logger log = LoggerFactory.getLogger(MatchProviderChain.class);
-    private final List<MatchScoreProvider> providers;
     private final List<DossierTextProvider> dossierProviders;
     private final List<DossierTextProvider> judgmentProviders;
 
     @Autowired
     public MatchProviderChain(ObjectMapper mapper,
-                              @Value("${features.ai-match.providers:groq,gemini,openai,openrouter}") String providerOrder,
                               @Value("${features.ai-match.provider-cooldown:PT10M}") Duration defaultCooldown,
                               @Value("${features.ai-match.debug-logging:false}") boolean debugLogging,
                               @Value("${features.ai-match.groq.base-url:${GROQ_BASE_URL:}}") String groqUrl,
@@ -40,7 +38,11 @@ public class MatchProviderChain {
                               @Value("${features.ai-match.openai.api-key:${OPENAI_API_KEY:}}") String openAiKey,
                               @Value("${features.ai-match.openai.model:${OPENAI_MODEL:}}") String openAiModel,
                               @Value("${features.ai-match.openai.timeout:PT20S}") Duration openAiTimeout,
-                              @Value("${features.ai-match.max-reason-words:45}") int maxReasonWords,
+                              @Value("${features.ai-match.groq.temperature:0.3}") String groqTemperature,
+                              @Value("${features.ai-match.gemini.temperature:0.3}") String geminiTemperature,
+                              @Value("${features.ai-match.openai.temperature:}") String openAiTemperature,
+                              @Value("${features.ai-match.openrouter.temperature:0.3}") String openRouterTemperature,
+                              @Value("${features.ai-match.max-reason-words:60}") int maxReasonWords,
                               @Value("${features.ai-match.groq.max-completion-tokens:2500}") int groqMaxCompletionTokens,
                               @Value("${features.ai-match.groq.max-input-tokens:5000}") int groqMaxInputTokens,
                               @Value("${features.ai-match.groq.request-params:}") String groqRequestParams,
@@ -54,25 +56,27 @@ public class MatchProviderChain {
                               @Value("${features.ai-match.openrouter.max-input-tokens:5000}") int openRouterMaxInputTokens,
                               @Value("${features.ai-match.openrouter.request-params:}") String openRouterRequestParams,
                               @Value("${features.ai-match.dossier.providers:${features.ai-match.providers:groq,gemini,openai,openrouter}}") String dossierProviderOrder,
-                              @Value("${features.ai-match.judgment.providers:${features.ai-match.providers:groq,gemini,openai,openrouter}}") String judgmentProviderOrder) {
+                              @Value("${features.ai-match.judgment.providers:${features.ai-match.providers:groq,gemini,openai,openrouter}}") String judgmentProviderOrder,
+                              @Value("${features.ai-match.groq.max-total-tokens:7500}") int groqMaxTotalTokens,
+                              @Value("${features.ai-match.rate-limit-cooldown:PT2M}") Duration rateLimitCooldown) {
         java.util.Map<String, OpenAiCompatibleClient> available = new java.util.LinkedHashMap<>();
+        HttpClient sharedHttpClient = HttpClient.newHttpClient();
         available.put("groq", new OpenAiCompatibleClient("groq", groqUrl, groqKey, groqModel,
-                groqTimeout, defaultCooldown, mapper, HttpClient.newBuilder().connectTimeout(groqTimeout).build(),
-                debugLogging, groqMaxCompletionTokens, groqMaxInputTokens, maxReasonWords, groqRequestParams));
+                groqTimeout, defaultCooldown, mapper, sharedHttpClient,
+                debugLogging, groqMaxCompletionTokens, groqMaxInputTokens, maxReasonWords, groqRequestParams,
+                groqMaxTotalTokens, rateLimitCooldown, groqTemperature));
         available.put("gemini", new OpenAiCompatibleClient("gemini", geminiUrl, geminiKey, geminiModel,
-                geminiTimeout, defaultCooldown, mapper, HttpClient.newBuilder().connectTimeout(geminiTimeout).build(),
-                debugLogging, geminiMaxCompletionTokens, geminiMaxInputTokens, maxReasonWords, geminiRequestParams));
+                geminiTimeout, defaultCooldown, mapper, sharedHttpClient,
+                debugLogging, geminiMaxCompletionTokens, geminiMaxInputTokens, maxReasonWords, geminiRequestParams,
+                groqMaxTotalTokens, rateLimitCooldown, geminiTemperature));
         available.put("openai", new OpenAiCompatibleClient("openai", openAiUrl, openAiKey, openAiModel,
-                openAiTimeout, defaultCooldown, mapper, HttpClient.newBuilder().connectTimeout(openAiTimeout).build(),
-                debugLogging, openAiMaxCompletionTokens, openAiMaxInputTokens, maxReasonWords, openAiRequestParams));
+                openAiTimeout, defaultCooldown, mapper, sharedHttpClient,
+                debugLogging, openAiMaxCompletionTokens, openAiMaxInputTokens, maxReasonWords, openAiRequestParams,
+                groqMaxTotalTokens, rateLimitCooldown, openAiTemperature));
         available.put("openrouter", new OpenAiCompatibleClient("openrouter", openRouterUrl, openRouterKey, openRouterModel,
-                openRouterTimeout, defaultCooldown, mapper, HttpClient.newBuilder().connectTimeout(openRouterTimeout).build(),
-                debugLogging, openRouterMaxCompletionTokens, openRouterMaxInputTokens, maxReasonWords, openRouterRequestParams));
-        this.providers = new ArrayList<>();
-        for (String name : providerOrder.split(",")) {
-            OpenAiCompatibleClient provider = available.get(name.trim().toLowerCase(java.util.Locale.ROOT));
-            if (provider != null && provider.configured()) providers.add(provider);
-        }
+                openRouterTimeout, defaultCooldown, mapper, sharedHttpClient,
+                debugLogging, openRouterMaxCompletionTokens, openRouterMaxInputTokens, maxReasonWords, openRouterRequestParams,
+                groqMaxTotalTokens, rateLimitCooldown, openRouterTemperature));
         this.dossierProviders = new ArrayList<>();
         for (String name : dossierProviderOrder.split(",")) {
             OpenAiCompatibleClient provider = available.get(name.trim().toLowerCase(java.util.Locale.ROOT));
@@ -83,46 +87,24 @@ public class MatchProviderChain {
             OpenAiCompatibleClient provider = available.get(name.trim().toLowerCase(java.util.Locale.ROOT));
             if (provider != null && provider.configured()) judgmentProviders.add(provider);
         }
-        List<String> configuredNames = providers.stream().map(MatchScoreProvider::name).toList();
-        log.debug("AI match providers configured: {}", configuredNames);
-        log.debug("AI match text providers configured: dossier={} judgment={}",
+        log.info("AI match active providers: dossier={} judgment={}",
                 dossierProviders.stream().map(DossierTextProvider::name).toList(),
                 judgmentProviders.stream().map(DossierTextProvider::name).toList());
-        if (providers.isEmpty()) {
-            log.debug("No AI match providers are configured; matches will use the heuristic scorer. "
+        if (dossierProviders.isEmpty() && judgmentProviders.isEmpty()) {
+            log.warn("No AI match providers are configured; matches will use the heuristic scorer. "
                     + "Set a provider API key and model environment variable to enable AI requests.");
         }
     }
 
-    public MatchProviderChain(List<MatchScoreProvider> providers) {
-        this.providers = providers == null ? List.of() : List.copyOf(providers);
-        this.dossierProviders = this.providers.stream()
-                .filter(DossierTextProvider.class::isInstance)
-                .map(DossierTextProvider.class::cast)
-                .toList();
-        this.judgmentProviders = this.dossierProviders;
+    public MatchProviderChain(List<DossierTextProvider> providers) {
+        this(providers, providers);
     }
 
-    public MatchProviderChain(List<MatchScoreProvider> providers, List<DossierTextProvider> dossierProviders) {
-        this(providers, dossierProviders, dossierProviders);
-    }
-
-    public MatchProviderChain(List<MatchScoreProvider> providers, List<DossierTextProvider> dossierProviders,
+    public MatchProviderChain(List<DossierTextProvider> dossierProviders,
                               List<DossierTextProvider> judgmentProviders) {
-        this.providers = providers == null ? List.of() : List.copyOf(providers);
         this.dossierProviders = dossierProviders == null ? List.of() : List.copyOf(dossierProviders);
         this.judgmentProviders = judgmentProviders == null ? List.of() : List.copyOf(judgmentProviders);
     }
-
-    public java.util.Optional<MatchScoreProvider.LlmMatchResult> score(TasteProfile profile, MatchCandidate candidate) {
-        for (MatchScoreProvider provider : providers) {
-            java.util.Optional<MatchScoreProvider.LlmMatchResult> result = provider.score(profile, candidate);
-            if (result.isPresent()) return result;
-        }
-        return java.util.Optional.empty();
-    }
-
-    public List<MatchScoreProvider> providers() { return providers; }
 
     public List<DossierTextProvider> dossierProviders() { return dossierProviders; }
 

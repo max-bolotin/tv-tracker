@@ -77,19 +77,26 @@ public class OmdbProvider {
     public ShowEnrichmentResult enrichShow(TrackedShow show) {
         if (!isConfigured()) return new ShowEnrichmentResult(ShowEnrichmentStatus.SKIPPED, "OMDb is not configured");
         if (show.imdbId == null || show.imdbId.isBlank()) {
+            log.debug("OMDb skipped rating lookup for show '{}' because no IMDb ID is available", show.title);
             return new ShowEnrichmentResult(ShowEnrichmentStatus.SKIPPED, "no IMDb ID");
         }
-        if (isBackoffActive()) return new ShowEnrichmentResult(ShowEnrichmentStatus.SKIPPED, "OMDb backoff is active");
+        if (isBackoffActive()) {
+            log.debug("OMDb skipped rating lookup for show '{}' because provider backoff is active", show.title);
+            return new ShowEnrichmentResult(ShowEnrichmentStatus.SKIPPED, "OMDb backoff is active");
+        }
         if (hasRatingValue(show.imdbRating) && isRatingFresh(show.ratingsUpdatedAt)) {
+            log.debug("OMDb skipped rating lookup for show '{}' because its rating is fresh", show.title);
             return new ShowEnrichmentResult(ShowEnrichmentStatus.SKIPPED, "rating is still fresh");
         }
         try {
             JsonNode root = get(baseUrl + "/?apikey=" + apiKey + "&i=" + show.imdbId + "&type=series");
             if (!"True".equals(root.path("Response").asText())) {
+                log.debug("OMDb returned no matching series record for show '{}'", show.title);
                 return new ShowEnrichmentResult(ShowEnrichmentStatus.NO_RESULT, "OMDb returned Response=False");
             }
             String imdbRating = parseImdb(root);
             if (imdbRating == null) {
+                log.debug("OMDb has no IMDb rating for show '{}'", show.title);
                 return new ShowEnrichmentResult(ShowEnrichmentStatus.NO_RATING, "OMDb returned no IMDb rating");
             }
             show.imdbRating = imdbRating;

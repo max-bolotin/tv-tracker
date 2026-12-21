@@ -48,19 +48,37 @@ public class MatchBacktestRunner implements ApplicationRunner, ApplicationContex
             MatchBacktestService.BacktestResult result =
                     backtestService.run(userId, limit, maxRateLimitResponses);
             for (MatchBacktestService.Prediction prediction : result.predictions()) {
-                log.info("AI Match backtest title=\"{}\" type={} percent={} actual={} rating={} source={}",
+                log.info("AI Match backtest title=\"{}\" type={} percent={} heuristicPercent={} "
+                                + "llmPercent={} actual={} rating={} source={}",
                         prediction.title(), prediction.mediaType(), prediction.percent(),
+                        prediction.heuristicPercent(),
+                        prediction.llmPercent() == null ? "n/a" : prediction.llmPercent(),
                         prediction.actualLiked() ? 1 : 0, prediction.actualRating(), prediction.source());
             }
             String accuracy = result.accuracy() == null ? "n/a"
                     : String.format(Locale.ROOT, "%.1f%%", result.accuracy() * 100);
             String brier = result.brierScore() == null ? "n/a"
                     : String.format(Locale.ROOT, "%.4f", result.brierScore());
+            String baselineBrier = result.baselineBrierScore() == null ? "n/a"
+                    : String.format(Locale.ROOT, "%.4f", result.baselineBrierScore());
+            long blendN = result.predictions().stream()
+                    .filter(prediction -> prediction.llmPercent() != null)
+                    .count();
             log.info("AI Match backtest promptVersion={} predictions={} available={} limit={} "
-                            + "accuracy={} brierScore={} rateLimitResponses={} aborted={}",
+                            + "accuracy={} brierScore={} leaveOneOutBaselineBrierScore={} blendN={} "
+                            + "rateLimitResponses={} aborted={}",
                     promptVersion,
                     result.predictions().size(), result.candidatesAvailable(), result.requestedLimit(),
-                    accuracy, brier, result.rateLimitResponses(), result.abortedForRateLimits());
+                    accuracy, brier, baselineBrier,
+                    blendN,
+                    result.rateLimitResponses(), result.abortedForRateLimits());
+            for (MatchBacktestService.BlendResult blend : result.blends()) {
+                log.info("AI Match backtest blend heuristicWeight={} llmWeight={} accuracy={} brierScore={}",
+                        String.format(Locale.ROOT, "%.2f", blend.heuristicWeight()),
+                        String.format(Locale.ROOT, "%.2f", 1 - blend.heuristicWeight()),
+                        String.format(Locale.ROOT, "%.1f%%", blend.accuracy() * 100),
+                        String.format(Locale.ROOT, "%.4f", blend.brierScore()));
+            }
             if (result.abortedForRateLimits()) {
                 log.warn("AI Match backtest stopped after repeated HTTP 429 responses.");
             }

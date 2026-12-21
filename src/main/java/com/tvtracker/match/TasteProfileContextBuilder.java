@@ -19,6 +19,7 @@ import java.util.Set;
 @Service
 public class TasteProfileContextBuilder {
     private final DossierService dossierService;
+    private final TitleMetaService titleMetaService;
     private final ObjectMapper mapper;
     private final double likedThreshold;
     private final int topRatedLimit;
@@ -30,7 +31,7 @@ public class TasteProfileContextBuilder {
 
     @Autowired
     public TasteProfileContextBuilder(DossierService dossierService, MatchProviderChain providerChain,
-                                      ObjectMapper mapper,
+                                      ObjectMapper mapper, TitleMetaService titleMetaService,
                                       @Value("${features.ai-match.liked-threshold:7.0}") double likedThreshold,
                                       @Value("${features.ai-match.selection.top-rated:12}") int topRatedLimit,
                                       @Value("${features.ai-match.selection.bottom-rated:8}") int bottomRatedLimit,
@@ -39,13 +40,23 @@ public class TasteProfileContextBuilder {
                                       @Value("${features.ai-match.selection.max-selected-titles:30}") int totalTitleLimit,
                                       @Value("${features.ai-match.max-input-tokens:5000}") int maxInputTokens) {
         this(dossierService, mapper, likedThreshold, topRatedLimit, bottomRatedLimit, closestLimit,
-                imdbDisagreementLimit, totalTitleLimit, Math.min(maxInputTokens, providerChain.maxInputTokens()));
+                imdbDisagreementLimit, totalTitleLimit, Math.min(maxInputTokens, providerChain.maxInputTokens()),
+                titleMetaService);
     }
 
     TasteProfileContextBuilder(DossierService dossierService, ObjectMapper mapper, double likedThreshold,
                               int topRatedLimit, int bottomRatedLimit, int closestLimit,
                               int imdbDisagreementLimit, int totalTitleLimit, int maxInputTokens) {
+        this(dossierService, mapper, likedThreshold, topRatedLimit, bottomRatedLimit, closestLimit,
+                imdbDisagreementLimit, totalTitleLimit, maxInputTokens, null);
+    }
+
+    TasteProfileContextBuilder(DossierService dossierService, ObjectMapper mapper, double likedThreshold,
+                               int topRatedLimit, int bottomRatedLimit, int closestLimit,
+                               int imdbDisagreementLimit, int totalTitleLimit, int maxInputTokens,
+                               TitleMetaService titleMetaService) {
         this.dossierService = dossierService;
+        this.titleMetaService = titleMetaService;
         this.mapper = mapper;
         this.likedThreshold = likedThreshold;
         this.topRatedLimit = Math.max(0, topRatedLimit);
@@ -59,6 +70,7 @@ public class TasteProfileContextBuilder {
     public ProfileContext build(TasteProfile profile, MatchCandidate candidate, TitleDossier candidateDossier,
                                 String systemPrompt) throws IOException {
         List<TasteProfile.RatedTitle> rated = profile.ratedTitles().stream()
+                .map(this::withTitleMetadata)
                 .filter(title -> title != null && Double.isFinite(title.rating()))
                 .toList();
         Map<String, TitleDossier> cachedDossiers = dossierService.findAllCached();
@@ -111,7 +123,7 @@ public class TasteProfileContextBuilder {
                     candidate, candidateDossier, candidateDossierLevel, overviewLimit);
         }
         if (estimateTokens(system, userMessage) > maxInputTokens) {
-            throw new IllegalStateException("Stage B fixed profile and candidate input exceeds the configured token budget");
+            throw new MatchInputTooLargeException();
         }
 
         List<SelectedTitle> selectedTitles = selections.stream()
@@ -125,6 +137,7 @@ public class TasteProfileContextBuilder {
     public Map<String, Integer> backfillPriorities(TasteProfile profile,
                                                    Map<String, TitleDossier> cachedDossiers) {
         List<TasteProfile.RatedTitle> rated = profile.ratedTitles().stream()
+                .map(this::withTitleMetadata)
                 .filter(title -> title != null && Double.isFinite(title.rating()) && title.tmdbId() != null)
                 .toList();
         Map<String, Integer> priorities = new LinkedHashMap<>();
@@ -232,6 +245,19 @@ public class TasteProfileContextBuilder {
             result.add(new GenreStatistic(genre, matching.size(), mean, liked, lowRated));
         }
         return result;
+    }
+
+    private TasteProfile.RatedTitle withTitleMetadata(TasteProfile.RatedTitle title) {
+        if (title == null || titleMetaService == null || title.tmdbId() == null) return title;
+        boolean needsGenres = title.genres().isEmpty();
+        boolean needsKeywords = title.keywords().isEmpty();
+        if (!needsGenres && !needsKeywords) return title;
+        TitleMetaService.TitleMeta metadata = titleMetaService.find(title.mediaType(), title.tmdbId());
+        List<String> genres = needsGenres ? metadata.genres() : title.genres();
+        List<String> keywords = needsKeywords ? metadata.keywords() : title.keywords();
+        if (genres.isEmpty() && keywords.isEmpty()) return title;
+        return new TasteProfile.RatedTitle(title.title(), title.mediaType(), title.year(), title.rating(),
+                title.imdbRating(), title.cast(), title.tmdbId(), genres, keywords, title.overview());
     }
 
     private String formatUserMessage(int ratedCount, double mean, double likedShare,

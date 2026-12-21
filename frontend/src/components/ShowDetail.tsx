@@ -339,6 +339,11 @@ export function ShowDetail(props: Props) {
                   {show.imdbRating}/10
                 </a>
               )}
+              {!show.imdbRating && show.tmdbRating != null && (
+                <span className="rating-tmdb" aria-label={`TMDB rating ${show.tmdbRating.toFixed(1)} out of 10`}>
+                  TMDB {show.tmdbRating.toFixed(1)}/10
+                </span>
+              )}
               {show.rtRating && (
                 <span className="rating-rt" aria-label={`Rotten Tomatoes score ${show.rtRating}`}>
                   <span aria-hidden="true">🍅</span> {show.rtRating}
@@ -346,7 +351,7 @@ export function ShowDetail(props: Props) {
               )}
             </div>
             {show.personalRating == null && show.watchStatus === 'NOT_WATCHED' && (
-              <MatchPanel tmdbId={show.tmdbId} mediaType="tv" eligible onAddOwnProvider={onAddOwnProvider} />
+              <MatchPanel key={`tv:${show.tmdbId}`} tmdbId={show.tmdbId} mediaType="tv" eligible onAddOwnProvider={onAddOwnProvider} />
             )}
           </div>
         </div>
