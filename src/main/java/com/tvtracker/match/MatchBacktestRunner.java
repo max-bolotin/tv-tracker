@@ -33,7 +33,7 @@ public class MatchBacktestRunner implements ApplicationRunner, ApplicationContex
                                int limit,
                                @Value("${features.ai-match.backtest.max-rate-limit-responses:2}")
                                int maxRateLimitResponses,
-                               @Value("${features.ai-match.judgment.prompt-version:stage-b-v1}")
+                               @Value("${features.ai-match.judgment.prompt-version:stage-b-v3}")
                                String promptVersion) {
         this.backtestService = backtestService;
         this.userId = userId;

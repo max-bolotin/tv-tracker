@@ -42,7 +42,7 @@ public final class MatchJudgmentPrompt {
              "confidence":"low|medium|high",
              "reason":""
             }
-            "reason" rules: 2-3 sentences, 35-60 words, second person, plain natural language. Lead with the decisive mechanism, name at least 2 of the user's rated titles as evidence (one supporting and, if relevant, one contrary). If a past dislike shapes the estimate, state the specific quality that caused it, never just the genre. Mention uncertainty when confidence is low. Never use the words "driver", "dossier", "base rate" or "statistics".
+            "reason" rules: 2-3 sentences, 35-60 words, second person, in very simple, plain everyday language. Lead with the decisive mechanism, name at least 2 of the user's rated titles as evidence (one supporting and, if relevant, one contrary). If a past dislike shapes the estimate, state the specific quality that caused it, never just the genre. Mention uncertainty when confidence is low. Never use the words "driver", "dossier", "base rate" or "statistics". Use only short, common, conversational words and simple sentence structure: no metaphors, no literary allusions, no fancy or flowery phrasing. Describe tastes directly and plainly, for example: "You generally appreciate character-centric slow-burn storytelling, as shown in your praise for Title A and Title B. However, your past trouble with meandering mysteries like Title C creates friction with the candidate's slow middle episodes."
             """;
 
     private MatchJudgmentPrompt() {}

@@ -77,6 +77,18 @@ class MatchServiceReliabilityTest {
     }
 
     @Test
+    void exhaustedProvidersProduceHeuristicWithUserFacingWarning() throws Exception {
+        Fixture fixture = fixture();
+        when(fixture.metadata.fetchDetails(eq(42L), isNull(), eq(false))).thenReturn(candidate());
+
+        MatchScoreResult result = fixture.service.compute("user", 42, "tv", false);
+
+        assertThat(result.source()).isEqualTo("HEURISTIC");
+        assertThat(result.providerWarning()).contains("AI providers are unavailable");
+        assertThat(fixture.cache.load()).isEmpty();
+    }
+
+    @Test
     void refreshRequestsDuringCooldownReuseTheRecentHeuristicResult() throws Exception {
         Fixture fixture = fixture();
         when(fixture.metadata.fetchDetails(eq(42L), isNull(), eq(false))).thenReturn(candidate());

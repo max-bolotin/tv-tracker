@@ -202,6 +202,7 @@ class MatchJudgmentParserTest {
 
         assertThat(prompt).contains("rate it 7.5 or higher", "share of titles rated 7.5+");
         assertThat(prompt).doesNotContain("{liked_threshold}");
+        assertThat(prompt).contains("very simple, plain everyday language", "no metaphors");
     }
 
     private static ProviderTextResponse response(String content) {

@@ -80,7 +80,7 @@ public class MatchService {
                         @Value("${features.ai-match.liked-threshold:7.0}") double likedThreshold,
                         @Value("${features.ai-match.judgment.max-output-tokens:2500}") int judgmentMaxOutputTokens,
                         @Value("${features.ai-match.max-reason-words:60}") int maxReasonWords,
-                        @Value("${features.ai-match.judgment.prompt-version:stage-b-v1}") String promptVersion,
+                        @Value("${features.ai-match.judgment.prompt-version:stage-b-v3}") String promptVersion,
                         @Value("${features.ai-match.debug-logging:false}") boolean debugLogging) {
         this.showStorage = showStorage;
         this.movieStorage = movieStorage;
@@ -336,7 +336,10 @@ public class MatchService {
             }
         }
         Optional<OpenAiCompatibleClient> userProvider = userProviderSettings.providerFor(userId);
-        if (userProvider.isEmpty()) return new JudgmentOutcome(null, null);
+        if (userProvider.isEmpty()) {
+            return new JudgmentOutcome(null,
+                    "All AI providers are unavailable right now. Showing an estimate based on your ratings.");
+        }
         OpenAiCompatibleClient provider = userProvider.get();
         Optional<ProviderTextResponse> generated = provider.generateText(
                 systemPrompt, context.userMessage(), provider.completionTokenBudget(judgmentMaxOutputTokens));
