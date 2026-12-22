@@ -26,6 +26,7 @@ public class MatchBacktestService {
     private static final List<Double> HEURISTIC_BLEND_WEIGHTS = List.of(0.0, 0.15, 0.4, 1.0);
     private static final int MAX_RATE_LIMIT_RETRIES = 2;
     private static final long COOLDOWN_POLL_MILLIS = 100;
+    private static final Duration MAX_COOLDOWN_WAIT = Duration.ofSeconds(30);
     private final JsonStorageService showStorage;
     private final MovieStorageService movieStorage;
     private final TasteProfileService tasteProfileService;
@@ -85,6 +86,7 @@ public class MatchBacktestService {
             MatchCandidate candidate = candidate(ratedTitle);
             MatchService.BacktestPrediction result = null;
             boolean retryLimitReached = false;
+            boolean cooldownWaitExpired = false;
             for (int retry = 0; retry <= MAX_RATE_LIMIT_RETRIES; retry++) {
                 result = matchService.predictForBacktest(userId, leaveOneOut, candidate);
                 if (result.retryableProviders().isEmpty()) break;
@@ -98,9 +100,14 @@ public class MatchBacktestService {
                                 + "progress={}/{}",
                         ratedTitle.title(), retry + 1, MAX_RATE_LIMIT_RETRIES,
                         predictions.size(), candidates.size());
-                awaitCooldowns(result.retryableProviders());
+                if (!awaitCooldowns(result.retryableProviders(), MAX_COOLDOWN_WAIT)) {
+                    log.warn("AI Match backtest stopped waiting for provider cooldown title=\"{}\"",
+                            ratedTitle.title());
+                    cooldownWaitExpired = true;
+                    break;
+                }
             }
-            if (retryLimitReached) {
+            if (retryLimitReached || cooldownWaitExpired) {
                 abortedForRateLimits = true;
                 break;
             }
@@ -127,10 +134,14 @@ public class MatchBacktestService {
                 matchService.rateLimitResponseCount() - initialRateLimits);
     }
 
-    private static void awaitCooldowns(List<OpenAiCompatibleClient> providers) throws IOException {
+    static boolean awaitCooldowns(List<OpenAiCompatibleClient> providers, Duration maxWait) throws IOException {
+        long deadline = System.nanoTime() + maxWait.toNanos();
         while (providers.stream().anyMatch(provider -> !provider.available(Instant.now()))) {
-            sleep(Duration.ofMillis(COOLDOWN_POLL_MILLIS));
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) return false;
+            sleep(Duration.ofNanos(Math.min(Duration.ofMillis(COOLDOWN_POLL_MILLIS).toNanos(), remaining)));
         }
+        return true;
     }
 
     private static void sleep(Duration duration) throws IOException {

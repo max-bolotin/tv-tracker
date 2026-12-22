@@ -158,7 +158,13 @@ public final class LlmResponseParsing {
     private static String parseSalvagedReason(String value) {
         if (value == null) return "";
         String reason = decodeQuotedValue(value);
-        if (reason == null) reason = value;
+        if (reason == null) {
+            // Only salvage unquoted values that are recognizable markup-wrapped prose.
+            // Any other unquoted text (for example code fragments emitted by a model)
+            // must not be passed through to the user as a reason.
+            if (!DIV_TAG.matcher(value).find()) return "";
+            reason = value;
+        }
         return DIV_TAG.matcher(reason).replaceAll("").trim();
     }
 

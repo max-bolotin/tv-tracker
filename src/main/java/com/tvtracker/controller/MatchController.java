@@ -1,6 +1,7 @@
 package com.tvtracker.controller;
 
 import com.tvtracker.exception.FeatureNotAvailableException;
+import com.tvtracker.exception.InvalidMatchRequestException;
 import com.tvtracker.match.Feature;
 import com.tvtracker.match.FeatureAccessService;
 import com.tvtracker.match.MatchService;
@@ -65,6 +66,7 @@ public class MatchController {
 
     private ResponseEntity<MatchScoreResult> getMatch(long tmdbId, String mediaType,
                                                        OAuth2User principal) throws Exception {
+        validateTmdbId(tmdbId);
         CurrentUser user = currentUser(principal);
         requireFeature(user);
         return matchService.getCached(CurrentUserContext.currentUserId(), tmdbId, mediaType)
@@ -74,6 +76,7 @@ public class MatchController {
 
     private ResponseEntity<MatchScoreResult> postMatch(long tmdbId, String mediaType, boolean refresh,
                                                         OAuth2User principal) throws Exception {
+        validateTmdbId(tmdbId);
         CurrentUser user = currentUser(principal);
         requireFeature(user);
         return ResponseEntity.ok(matchService.compute(
@@ -82,6 +85,10 @@ public class MatchController {
 
     private void requireFeature(CurrentUser user) {
         if (!featureAccess.canUse(user, Feature.AI_MATCH)) throw new FeatureNotAvailableException();
+    }
+
+    private static void validateTmdbId(long tmdbId) {
+        if (tmdbId <= 0) throw new InvalidMatchRequestException("A positive tmdbId is required");
     }
 
     private CurrentUser currentUser(OAuth2User principal) {

@@ -12,6 +12,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
@@ -94,6 +95,19 @@ class TitleMetaServiceTest {
                         List.of("Drama"), List.of("mystery"), now.minusSeconds(181L * 24 * 60 * 60))));
         TitleMetaService service = new TitleMetaService(storage, tmdb(mapper),
                 Clock.fixed(now, ZoneOffset.UTC));
+
+        assertThat(service.find("tv", 42L).genres()).isEmpty();
+        assertThat(service.needsRefresh("tv", 42)).isTrue();
+    }
+
+    @Test
+    void malformedMetadataCacheFallsBackToAnEmptyCache() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        JsonStorageService storage = storage(mapper);
+        Files.createDirectories(tempDir.resolve("users"));
+        Files.writeString(tempDir.resolve("users").resolve(TitleMetaService.CACHE_FILE), "{broken");
+        TitleMetaService service = new TitleMetaService(storage, tmdb(mapper),
+                Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC));
 
         assertThat(service.find("tv", 42L).genres()).isEmpty();
         assertThat(service.needsRefresh("tv", 42)).isTrue();

@@ -1,6 +1,9 @@
 package com.tvtracker.match;
 
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -17,6 +20,7 @@ import java.util.UUID;
 
 @Service
 public class UserAiProviderSettingsStorage {
+    private static final Logger log = LoggerFactory.getLogger(UserAiProviderSettingsStorage.class);
     private final Path settingsDirectory;
     private final ObjectMapper mapper;
 
@@ -34,7 +38,12 @@ public class UserAiProviderSettingsStorage {
     public synchronized Optional<StoredAiProviderSettings> load(String userId) throws IOException {
         Path file = resolveFile(userId);
         if (!Files.exists(file)) return Optional.empty();
-        return Optional.ofNullable(mapper.readValue(file.toFile(), StoredAiProviderSettings.class));
+        try {
+            return Optional.ofNullable(mapper.readValue(file.toFile(), StoredAiProviderSettings.class));
+        } catch (JacksonException e) {
+            log.warn("Ignoring malformed AI provider settings file {}", file, e);
+            return Optional.empty();
+        }
     }
 
     public synchronized void save(String userId, StoredAiProviderSettings settings) throws IOException {

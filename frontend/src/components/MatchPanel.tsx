@@ -4,6 +4,7 @@ import type { MatchScoreResult } from '../types';
 
 const WILL_I_LOVE_IT = 'Will I love it?';
 const TIMEOUT_MESSAGE = 'This match is taking longer than expected. Try again in a moment.';
+const RECOVERY_TIMEOUT_MS = 10_000;
 
 const verdictLabels: Record<MatchScoreResult['verdict'], string> = {
   LIKELY_FAVORITE: 'Likely a favorite',
@@ -35,6 +36,7 @@ export function MatchPanel({ tmdbId, mediaType, eligible, onAddOwnProvider }: Pr
   const [hidden, setHidden] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const loadController = useRef<AbortController | null>(null);
+  const recoveryController = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (!eligible || tmdbId == null) return;
@@ -53,6 +55,8 @@ export function MatchPanel({ tmdbId, mediaType, eligible, onAddOwnProvider }: Pr
       controller.abort();
       loadController.current?.abort();
       loadController.current = null;
+      recoveryController.current?.abort();
+      recoveryController.current = null;
     };
   }, [eligible, tmdbId, mediaType]);
 
@@ -61,6 +65,8 @@ export function MatchPanel({ tmdbId, mediaType, eligible, onAddOwnProvider }: Pr
     if (mediaType === 'movie' && typeof api.postMovieMatch !== 'function') return;
     if (mediaType === 'tv' && typeof api.postMatch !== 'function') return;
     loadController.current?.abort();
+    recoveryController.current?.abort();
+    recoveryController.current = null;
     const controller = new AbortController();
     loadController.current = controller;
     let timedOut = false;
@@ -75,18 +81,26 @@ export function MatchPanel({ tmdbId, mediaType, eligible, onAddOwnProvider }: Pr
       setResult(next);
     } catch (cause) {
       if (timedOut) {
+        const recovery = new AbortController();
+        recoveryController.current = recovery;
+        const recoveryTimeout = window.setTimeout(() => recovery.abort(), RECOVERY_TIMEOUT_MS);
         try {
-          const cached = await getMatch(tmdbId, mediaType);
-          if (loadController.current === controller) setResult(cached);
+          const cached = await getMatch(tmdbId, mediaType, recovery.signal);
+          if (loadController.current === controller && recoveryController.current === recovery) setResult(cached);
         } catch (recoveryCause) {
-          if (loadController.current !== controller) return;
-          if (recoveryCause instanceof ApiRequestError && recoveryCause.status === 403) {
+          if (loadController.current !== controller || recoveryController.current !== recovery) return;
+          if (recovery.signal.aborted) {
+            setError(TIMEOUT_MESSAGE);
+          } else if (recoveryCause instanceof ApiRequestError && recoveryCause.status === 403) {
             setHidden(true);
           } else if (recoveryCause instanceof ApiRequestError && recoveryCause.status === 404) {
             setError(TIMEOUT_MESSAGE);
           } else {
             setError(messageForError(recoveryCause, TIMEOUT_MESSAGE));
           }
+        } finally {
+          window.clearTimeout(recoveryTimeout);
+          if (recoveryController.current === recovery) recoveryController.current = null;
         }
       } else if (controller.signal.aborted) {
         return;

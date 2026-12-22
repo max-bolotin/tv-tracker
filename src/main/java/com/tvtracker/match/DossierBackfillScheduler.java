@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Component
@@ -41,6 +42,7 @@ public class DossierBackfillScheduler {
     private final int metaRequestsPerRun;
     private final Map<String, FailureState> failureBackoff = new ConcurrentHashMap<>();
     private final Map<String, FailureState> metadataFailureBackoff = new ConcurrentHashMap<>();
+    private final AtomicBoolean backfillRunning = new AtomicBoolean();
 
     @Autowired
     public DossierBackfillScheduler(JsonStorageService showStorage, MovieStorageService movieStorage,
@@ -84,8 +86,17 @@ public class DossierBackfillScheduler {
         }
     }
 
-    public synchronized int runBackfillBatch() throws IOException {
+    public int runBackfillBatch() throws IOException {
         if (!enabled) return 0;
+        if (!backfillRunning.compareAndSet(false, true)) return 0;
+        try {
+            return runBackfillBatchExclusive();
+        } finally {
+            backfillRunning.set(false);
+        }
+    }
+
+    private int runBackfillBatchExclusive() throws IOException {
         runMetadataBackfill();
         if (requestsPerRun == 0 || !dossierService.hasAvailableProvider()) return 0;
         Map<String, TitleDossier> cached = dossierService.findAllCached();

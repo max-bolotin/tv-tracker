@@ -38,7 +38,7 @@ class DossierBackfillSchedulerTest {
 
         assertThat(fixture.scheduler.runBackfillBatch()).isEqualTo(1);
         assertThat(fixture.provider.calls).isEqualTo(1);
-        assertThat(fixture.provider.lastUserMessage).contains("Title: High Neighbor");
+        assertThat(fixture.provider.lastUserMessage).contains("\"title\":\"High Neighbor\"");
         assertThat(fixture.provider.lastUserMessage).doesNotContain("private-user-id", "9.5", "2.0", "6.0");
         assertThat(fixture.dossiers.findAllCached()).containsKey("tv:3");
 

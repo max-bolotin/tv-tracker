@@ -151,10 +151,12 @@ class DataImportServiceTest {
     TrackedShow originalShow = show("Arrival: The Series", WatchStatus.WATCHING_NOW);
     originalShow.seasons = List.of();
     originalShow.tmdbId = 99L;
+    originalShow.personalRating = 8.5;
     originalShow.ratingAspects = Map.of("story", 3);
     ImportExportPayload payload = new ImportService().toPayload(List.of(originalShow));
     payload.version = 2;
     MovieEntry originalMovie = movie(42L, "Arrival");
+    originalMovie.personalRating = 7.5;
     originalMovie.ratingAspects = Map.of("pacing", 1, "tone", 2);
     payload.movies = List.of(originalMovie);
 
@@ -175,16 +177,18 @@ class DataImportServiceTest {
   void importWithoutAspectsPreservesExistingShowAndMovieAspects() throws Exception {
     TrackedShow existingShow = show("Series", WatchStatus.FINISHED);
     existingShow.tmdbId = 401L;
+    existingShow.personalRating = 8.0;
     existingShow.ratingAspects = Map.of("characters", 3);
     showStorage.saveAll("alice", List.of(existingShow));
     MovieEntry existingMovie = movie(402L, "Film");
+    existingMovie.personalRating = 7.0;
     existingMovie.ratingAspects = Map.of("world", 2);
     movieStorage.save("alice", existingMovie);
 
     importJson("""
         {
-          "shows":[{"title":"Updated series","tmdb_id":401}],
-          "movies":[{"tmdbId":402,"title":"Updated film"}]
+          "shows":[{"title":"Updated series","tmdb_id":401,"personal_rating":8.0}],
+          "movies":[{"tmdbId":402,"title":"Updated film","personalRating":7.0}]
         }
         """, "alice");
 
@@ -225,6 +229,15 @@ class DataImportServiceTest {
         "{\"movies\":[{\"tmdbId\":42,\"ratingAspects\":{\"unknown\":1}}]}",
         "{\"movies\":[{\"tmdbId\":43,\"ratingAspects\":{\"tone\":0}}]}",
         "{\"movies\":[{\"tmdbId\":44,\"ratingAspects\":{\"tone\":2.5}}]}")) {
+      assertThrows(InvalidImportException.class, () -> importJson(invalid, "alice"));
+    }
+  }
+
+  @Test
+  void importRejectsAspectsWithoutPersonalRatingsForShowsAndMovies() {
+    for (String invalid : List.of(
+        "{\"shows\":[{\"title\":\"Series\",\"ratingAspects\":{\"story\":3}}]}",
+        "{\"movies\":[{\"tmdbId\":42,\"ratingAspects\":{\"story\":3}}]}")) {
       assertThrows(InvalidImportException.class, () -> importJson(invalid, "alice"));
     }
   }

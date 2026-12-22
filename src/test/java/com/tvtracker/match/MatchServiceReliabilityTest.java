@@ -48,6 +48,23 @@ class MatchServiceReliabilityTest {
     }
 
     @Test
+    void backtestUsesNeutralFallbackWhenMinimumRatingsAreNotMet() throws Exception {
+        Fixture fixture = fixture(5000, 10);
+        TasteProfile profile = new TasteProfile(1, 9.0, java.util.Map.of(), java.util.Map.of(),
+                java.util.Map.of(), java.util.Map.of(), java.util.Map.of(),
+                List.of(new TasteProfile.RatedTitle("Rated", "tv", 2020, 9.0, null,
+                        List.of(), 1L, List.of(), List.of(), null)));
+
+        MatchService.BacktestPrediction result = fixture.service.predictForBacktest(
+                "user", profile, new MatchCandidate(42, "tv", "Candidate", 2025,
+                        List.of(), List.of(), List.of(), List.of(), List.of(), "overview", 8.0));
+
+        assertThat(result.percent()).isEqualTo(50);
+        assertThat(result.heuristicPercent()).isEqualTo(50);
+        assertThat(result.llmPercent()).isNull();
+    }
+
+    @Test
     void oversizedStageBInputFallsBackToHeuristic() throws Exception {
         Fixture fixture = fixture(1);
         when(fixture.metadata.fetchDetails(eq(42L), isNull(), eq(false))).thenReturn(candidate());
@@ -105,6 +122,10 @@ class MatchServiceReliabilityTest {
     }
 
     private Fixture fixture(int maxInputTokens) throws Exception {
+        return fixture(maxInputTokens, 1);
+    }
+
+    private Fixture fixture(int maxInputTokens, int minRatings) throws Exception {
         ObjectMapper mapper = new ObjectMapper();
         Clock clock = Clock.fixed(Instant.parse("2026-01-01T00:00:00Z"), ZoneOffset.UTC);
         JsonStorageService shows = new JsonStorageService(
@@ -129,7 +150,7 @@ class MatchServiceReliabilityTest {
         UserAiProviderSettingsService settings = new UserAiProviderSettingsService(
                 new UserAiProviderSettingsStorage(tempDir.resolve("settings").toString(), mapper), mapper);
         MatchService service = new MatchService(shows, movies, metadata, new TasteProfileService(),
-                new HeuristicMatchScorer(1), chain, cache, dossiers, context,
+                new HeuristicMatchScorer(minRatings), chain, cache, dossiers, context,
                 new MatchJudgmentParser(mapper, 60), settings, clock, Duration.ofDays(30),
                 Duration.ofSeconds(30), 1000, 60, 0.15, 0.85, 7.0, 2500, 60, "test-v1", false);
         return new Fixture(service, metadata, cache);

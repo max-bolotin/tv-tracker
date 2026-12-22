@@ -183,6 +183,19 @@ class OpenAiCompatibleClientTest {
     }
 
     @Test
+    void capsExcessiveRetryAfterCooldowns() throws Exception {
+        server = singleResponse(429, "{\"error\":{\"message\":\"rate limited\"}}",
+                Map.of("Retry-After", "86400"));
+        OpenAiCompatibleClient limited = client("groq", "llama-model", 2500, Map.of());
+
+        assertThat(limited.generateText("system", "user", 2500)).isEmpty();
+
+        java.time.Instant now = java.time.Instant.now();
+        assertThat(limited.isCoolingDown(now.plusSeconds(9 * 60L))).isTrue();
+        assertThat(limited.isCoolingDown(now.plusSeconds(11 * 60L))).isFalse();
+    }
+
+    @Test
     void rateLimitWithoutRetryAfterUsesTheDedicatedTwoMinuteCooldown() throws Exception {
         server = singleResponse(429, "{\"error\":{\"message\":\"rate limited\"}}");
         OpenAiCompatibleClient limited = client("groq", "llama-model", 2500, Map.of());

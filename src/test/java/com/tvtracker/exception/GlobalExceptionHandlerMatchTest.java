@@ -2,6 +2,7 @@ package com.tvtracker.exception;
 
 import com.tvtracker.match.CandidateUnavailableException;
 import com.tvtracker.match.MatchRateLimitException;
+import com.tvtracker.exception.FeatureNotAvailableException;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -27,5 +28,13 @@ class GlobalExceptionHandlerMatchTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.TOO_MANY_REQUESTS);
         assertThat(response.getHeaders().getFirst(HttpHeaders.RETRY_AFTER)).isEqualTo("17");
         assertThat(response.getBody()).containsEntry("code", "MATCH_COOLDOWN");
+    }
+
+    @Test
+    void featureNotAvailableMapsToForbidden() {
+        var response = handler.handleFeatureNotAvailable(new FeatureNotAvailableException());
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(response.getBody()).containsEntry("code", "FEATURE_NOT_AVAILABLE");
     }
 }

@@ -253,7 +253,7 @@ public class MatchService {
         Instant now = clock.instant();
         HeuristicScoreResult heuristic = heuristicScorer.score(profile, candidate);
         if (heuristic.insufficientData()) {
-            return new BacktestPrediction(50, "HEURISTIC", heuristic.percent(), null);
+            return new BacktestPrediction(50, "HEURISTIC", 50, null);
         }
         if (!llmCallAllowed(userId, now)) {
             MatchScoreResult result = heuristicResult(heuristic, null, false, now);

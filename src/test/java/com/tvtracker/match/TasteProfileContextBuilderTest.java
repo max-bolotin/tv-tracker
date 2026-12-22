@@ -105,7 +105,7 @@ class TasteProfileContextBuilderTest {
 
         assertThat(context.selectedTitles()).hasSize(1);
         assertThat(context.selectedTitles().getFirst().fallbackMetadata()).isEqualTo("genres n/a; overview excerpt: n/a");
-        assertThat(context.userMessage()).contains("Legacy (2018, tv)", "genres: n/a", "overview excerpt: n/a");
+        assertThat(context.userMessage()).contains("title=\"Legacy\" (2018, tv)", "genres: []", "overview excerpt: n/a");
     }
 
     @Test

@@ -40,6 +40,13 @@ public class GlobalExceptionHandler {
                 .body(errorBody(ex.getMessage()));
     }
 
+    @ExceptionHandler(InvalidMatchRequestException.class)
+    public ResponseEntity<Map<String, Object>> handleInvalidMatchRequest(InvalidMatchRequestException ex) {
+        return ResponseEntity.badRequest()
+                .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                .body(errorBody(ex.getMessage()));
+    }
+
     @ExceptionHandler(InvalidRatingAspectsException.class)
     public ResponseEntity<Map<String, Object>> handleInvalidRatingAspects(InvalidRatingAspectsException ex) {
         return ResponseEntity.badRequest()

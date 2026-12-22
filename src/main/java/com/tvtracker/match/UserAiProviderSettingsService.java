@@ -16,19 +16,19 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class UserAiProviderSettingsService {
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(20);
     private static final Duration PROVIDER_COOLDOWN = Duration.ofMinutes(10);
+    private static final int MAX_ACTIVE_CLIENTS = 256;
     private static final HttpClient SHARED_HTTP_CLIENT = HttpClient.newHttpClient();
     private static final Map<String, ProviderOption> PROVIDERS = providerCatalog();
 
     private final UserAiProviderSettingsStorage storage;
     private final ObjectMapper mapper;
     private final Environment environment;
-    private final Map<String, ActiveClient> activeClients = new ConcurrentHashMap<>();
+    private final Map<String, ActiveClient> activeClients = new LinkedHashMap<>(16, 0.75f, true);
 
     public UserAiProviderSettingsService(UserAiProviderSettingsStorage storage, ObjectMapper mapper) {
         this(storage, mapper, new StandardEnvironment());
@@ -75,13 +75,13 @@ public class UserAiProviderSettingsService {
         StoredAiProviderSettings saved = new StoredAiProviderSettings(providerId, model, encode(apiKey),
                 valid, message, Instant.now());
         storage.save(userId, saved);
-        activeClients.remove(userId);
+        removeActiveClient(userId);
         return new SaveResult(view(saved), valid, message);
     }
 
     public void clear(String userId) throws java.io.IOException {
         storage.delete(userId);
-        activeClients.remove(userId);
+        removeActiveClient(userId);
     }
 
     public Optional<OpenAiCompatibleClient> providerFor(String userId) throws java.io.IOException {
@@ -91,12 +91,25 @@ public class UserAiProviderSettingsService {
         ProviderOption provider = PROVIDERS.get(settings.provider());
         if (provider == null) return Optional.empty();
         String cacheKey = settings.provider() + "|" + settings.model() + "|" + settings.encodedApiKey();
-        ActiveClient active = activeClients.compute(userId, (ignored, current) -> {
-            if (current != null && current.cacheKey().equals(cacheKey)) return current;
-            return new ActiveClient(cacheKey, createClient(settings.provider(), provider.baseUrl(),
-                    decode(settings.encodedApiKey()), settings.model()));
-        });
-        return Optional.of(active.client());
+        synchronized (activeClients) {
+            ActiveClient active = activeClients.get(userId);
+            if (active == null || !active.cacheKey().equals(cacheKey)) {
+                active = new ActiveClient(cacheKey, createClient(settings.provider(), provider.baseUrl(),
+                        decode(settings.encodedApiKey()), settings.model()));
+                activeClients.put(userId, active);
+                if (activeClients.size() > MAX_ACTIVE_CLIENTS) {
+                    String eldest = activeClients.keySet().iterator().next();
+                    activeClients.remove(eldest);
+                }
+            }
+            return Optional.of(active.client());
+        }
+    }
+
+    private void removeActiveClient(String userId) {
+        synchronized (activeClients) {
+            activeClients.remove(userId);
+        }
     }
 
     public String runtimeFailureMessage(OpenAiCompatibleClient client) {

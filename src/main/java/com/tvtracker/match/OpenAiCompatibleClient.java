@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 
 public class OpenAiCompatibleClient implements DossierTextProvider {
+    private static final Duration MAX_RETRY_AFTER = Duration.ofMinutes(10);
     private static final Logger log = LoggerFactory.getLogger(OpenAiCompatibleClient.class);
     private final String name;
     private final String baseUrl;
@@ -373,8 +374,11 @@ public class OpenAiCompatibleClient implements DossierTextProvider {
         try {
             String retry = response.headers().firstValue("Retry-After").orElse(null);
             if (retry != null) {
-                if (retry.matches("\\d+")) return Duration.ofSeconds(Long.parseLong(retry));
-                return Duration.between(java.time.Instant.now(), java.time.Instant.parse(retry));
+                Duration requested = retry.matches("\\d+")
+                        ? Duration.ofSeconds(Long.parseLong(retry))
+                        : Duration.between(java.time.Instant.now(), java.time.Instant.parse(retry));
+                if (requested.isZero() || requested.isNegative()) return fallback;
+                return requested.compareTo(MAX_RETRY_AFTER) > 0 ? MAX_RETRY_AFTER : requested;
             }
         } catch (Exception ignored) {}
         return fallback;

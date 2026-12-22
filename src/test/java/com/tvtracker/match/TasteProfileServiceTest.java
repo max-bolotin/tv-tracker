@@ -25,7 +25,7 @@ class TasteProfileServiceTest {
     Path tempDir;
 
     @Test
-    void profileHashUsesCanonicalRatedTitleOrderAndOnlyRatings() {
+    void profileHashUsesCanonicalRatedTitleOrderAndMetadataInputs() {
         TasteProfile.RatedTitle first = new TasteProfile.RatedTitle(
                 "Example One", "TV", 2020, 9.0, null, List.of("Actor A"), 1L,
                 List.of("Drama"), List.of(), "First overview");
@@ -43,17 +43,23 @@ class TasteProfileServiceTest {
                 Map.of("Actor A", 1.0), Map.of(), List.of(first, second));
         TasteProfile reorderedProfile = new TasteProfile(2, 6.5, secondGenreOrder, Map.of(), Map.of(),
                 Map.of("Actor B", -1.0), Map.of(), List.of(
-                new TasteProfile.RatedTitle("Example Two", "MOVIE", 2021, 4.0, "8.0",
-                        List.of("Different Actor"), 2L, List.of(), List.of(), "Different overview"),
-                new TasteProfile.RatedTitle("Example One", "tv", 2020, 9.0, "7.0",
-                        List.of(), 1L, List.of(), List.of(), "Another overview")));
+                new TasteProfile.RatedTitle("Example Two", "MOVIE", 2021, 4.0, null,
+                        List.of("Actor B"), 2L, List.of("Comedy"), List.of(), "Second overview"),
+                new TasteProfile.RatedTitle("Example One", "tv", 2020, 9.0, null,
+                        List.of("Actor A"), 1L, List.of("Drama"), List.of(), "First overview")));
         TasteProfile changedRating = new TasteProfile(2, 6.0, secondGenreOrder, Map.of(), Map.of(),
                 Map.of(), Map.of(), List.of(
                 new TasteProfile.RatedTitle("Example One", "tv", 2020, 8.0, null,
                         List.of(), 1L, List.of(), List.of(), null), second));
+        TasteProfile changedMetadata = new TasteProfile(2, 6.5, firstGenreOrder, Map.of(), Map.of(),
+                Map.of(), Map.of(), List.of(
+                new TasteProfile.RatedTitle("Example One", "tv", 2020, 9.0, null,
+                        List.of("Actor A"), 1L, List.of("Thriller"), List.of(), "Changed overview"),
+                second));
 
         assertThat(service.profileHash(firstProfile)).isEqualTo(service.profileHash(reorderedProfile));
         assertThat(service.profileHash(firstProfile)).isNotEqualTo(service.profileHash(changedRating));
+        assertThat(service.profileHash(firstProfile)).isNotEqualTo(service.profileHash(changedMetadata));
     }
 
     @Test

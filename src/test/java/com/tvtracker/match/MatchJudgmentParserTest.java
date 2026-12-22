@@ -160,6 +160,30 @@ class MatchJudgmentParserTest {
     }
 
     @Test
+    void rejectsCodeFragmentReasonInsteadOfSalvagingIt() {
+        ProviderTextResponse malformed = response("""
+                {"candidate_hits": -neutral,
+                 "percent":68,"confidence":"high",
+                 "reason":isVideo() ? "..." : "You generally rate comedies very favorably."}
+                """);
+
+        assertThatThrownBy(() -> parser.parse(malformed))
+                .isInstanceOf(MatchJudgmentParser.InvalidJudgmentException.class);
+    }
+
+    @Test
+    void rejectsCodeFragmentReasonInsideValidJson() {
+        ProviderTextResponse valid = response("""
+                {"percent":68,"confidence":"high",
+                 "reason":"isVideo() ? \\"...\\" : \\"You generally rate comedies very favorably.\\""}
+                """);
+
+        assertThatThrownBy(() -> parser.parse(valid))
+                .isInstanceOf(MatchJudgmentParser.InvalidJudgmentException.class)
+                .hasMessage("INVALID_REASON");
+    }
+
+    @Test
     void malformedReplyWithInvalidRequiredFieldIsStillRejected() {
         ProviderTextResponse invalid = response("""
                 {"candidate_hits": -neutral,

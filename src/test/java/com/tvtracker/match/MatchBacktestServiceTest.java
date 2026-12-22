@@ -144,6 +144,13 @@ class MatchBacktestServiceTest {
     }
 
     @Test
+    void cooldownWaitHasADeadline() throws Exception {
+        OpenAiCompatibleClient cooldown = cooldownClient(() -> false);
+
+        assertThat(MatchBacktestService.awaitCooldowns(List.of(cooldown), Duration.ofMillis(20))).isFalse();
+    }
+
+    @Test
     void reportsBlendMetricsAndBaselineFromRawPredictionsWithoutRepeatingPredictions() throws Exception {
         MatchService matchService = mock(MatchService.class);
         when(matchService.predictForBacktest(eq("test-user"), any(TasteProfile.class), any(MatchCandidate.class)))

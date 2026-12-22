@@ -7,9 +7,11 @@ import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 @Component
 public class MatchJudgmentParser {
+    private static final Pattern CODE_ARTIFACT = Pattern.compile("[\\w$.]+\\(\\)\\s*\\?");
     private final ObjectMapper mapper;
     private final int maxReasonWords;
 
@@ -40,6 +42,9 @@ public class MatchJudgmentParser {
         String reason = reasonNode.isString() ? reasonNode.asText().trim() : "";
         if (reason.isEmpty()) throw new InvalidJudgmentException("MISSING_FIELD");
         reason = LlmResponseParsing.trimReason(response.provider(), reason, maxReasonWords);
+        if (CODE_ARTIFACT.matcher(reason).find()) {
+            throw new InvalidJudgmentException("INVALID_REASON");
+        }
         String confidence = LlmResponseParsing.confidence(root.path("confidence"));
         return new ParsedJudgment(percent, confidence, reason, parseAnalysis(root));
     }

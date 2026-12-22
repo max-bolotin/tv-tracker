@@ -91,8 +91,7 @@ public class TasteProfileService {
     public String profileHash(TasteProfile profile) {
         try {
             List<String> ratedItems = profile.ratedTitles().stream()
-                    .map(title -> canonicalMediaType(title.mediaType()) + "|" + identity(title)
-                            + "|" + title.rating())
+                    .map(TasteProfileService::canonicalRatedTitle)
                     .sorted(Comparator.naturalOrder())
                     .toList();
             String source = profile.ratingCount() + "\n" + String.join("\n", ratedItems);
@@ -111,6 +110,31 @@ public class TasteProfileService {
         String normalizedTitle = title.title() == null ? ""
                 : title.title().trim().replaceAll("\\s+", " ").toLowerCase(Locale.ROOT);
         return "title:" + normalizedTitle + "|year:" + (title.year() == null ? "" : title.year());
+    }
+
+    private static String canonicalRatedTitle(TasteProfile.RatedTitle title) {
+        return field(canonicalMediaType(title.mediaType()))
+                + field(identity(title))
+                + field(title.title())
+                + field(title.year() == null ? null : title.year().toString())
+                + field(Double.toString(title.rating()))
+                + field(title.imdbRating())
+                + listField(title.cast())
+                + listField(title.genres())
+                + listField(title.keywords())
+                + field(title.overview());
+    }
+
+    private static String listField(List<String> values) {
+        List<String> canonical = values == null ? List.of()
+                : values.stream().filter(java.util.Objects::nonNull).sorted().toList();
+        return field(Integer.toString(canonical.size()))
+                + canonical.stream().map(TasteProfileService::field)
+                .collect(java.util.stream.Collectors.joining());
+    }
+
+    private static String field(String value) {
+        return value == null ? "-1:" : value.length() + ":" + value;
     }
 
     private static String canonicalMediaType(String mediaType) {

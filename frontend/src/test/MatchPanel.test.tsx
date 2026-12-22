@@ -85,5 +85,40 @@ describe('MatchPanel', () => {
 
     expect(screen.getByText('Likely a favorite')).toBeInTheDocument();
     expect(getMatch).toHaveBeenCalledTimes(2);
+    expect(getMatch).toHaveBeenLastCalledWith(42, 'tv', expect.anything());
+  });
+
+  it('aborts a timed-out recovery GET and ends the loading state', async () => {
+    vi.useFakeTimers();
+    const getMatch = vi.spyOn(api, 'getMatch')
+      .mockRejectedValueOnce(new ApiRequestError(404, ''))
+      .mockImplementationOnce((_id, _type, signal) =>
+        new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), {
+            once: true,
+          });
+        }));
+    vi.spyOn(api, 'postMatch').mockImplementation((_id, _type, _refresh, signal) =>
+      new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), {
+          once: true,
+        });
+      }));
+
+    render(<MatchPanel tmdbId={42} mediaType="tv" eligible />);
+    fireEvent.click(screen.getByRole('button', { name: 'Will I love it?' }));
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(45_000);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'This match is taking longer than expected. Try again in a moment.',
+    );
+    expect(screen.queryByText('Reading your taste...')).not.toBeInTheDocument();
+    expect(getMatch.mock.calls[1][2]?.aborted).toBe(true);
   });
 });

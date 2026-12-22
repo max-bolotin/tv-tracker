@@ -109,6 +109,9 @@ public class DataImportService {
                 preserveMovieAspects(movies, storedMovies);
                 movies.forEach(movie ->
                         movie.ratingAspects = RatingAspects.copyAndValidate(movie.ratingAspects));
+                validateRatingAspectOwnership(movies.stream()
+                        .map(movie -> new RatingAspectOwner(movie.personalRating, movie.ratingAspects)).toList(),
+                        "movies");
             }
             List<TrackedShow> showsToWrite = null;
             if (showsPresent) {
@@ -116,6 +119,9 @@ public class DataImportService {
                 preserveExistingRatings(importedShows, current);
                 importedShows.forEach(show ->
                         show.ratingAspects = RatingAspects.copyAndValidate(show.ratingAspects));
+                validateRatingAspectOwnership(importedShows.stream()
+                        .map(show -> new RatingAspectOwner(show.personalRating, show.ratingAspects)).toList(),
+                        "shows");
                 showsToWrite = mergeShowSections(current, resolved.shows(), root);
                 ensureImportedShowsPresent(resolved.shows(), showsToWrite);
             }
@@ -185,7 +191,7 @@ public class DataImportService {
             }
         }
         for (MovieEntry movie : imported) {
-            if (movie.ratingAspects == null && movie.tmdbId != null) {
+            if (movie.ratingAspects == null && movie.personalRating != null && movie.tmdbId != null) {
                 MovieEntry existing = storedByTmdbId.get(movie.tmdbId);
                 if (existing != null && existing.ratingAspects != null) {
                     movie.ratingAspects = new HashMap<>(existing.ratingAspects);
@@ -204,8 +210,15 @@ public class DataImportService {
                 JsonNode entry = entries.get(index);
                 if (entry.isObject()) {
                     try {
-                        RatingAspects.fromJson(entry.get("ratingAspects"),
+                        Map<String, Integer> aspects = RatingAspects.fromJson(entry.get("ratingAspects"),
                                 section.key() + "[" + index + "].ratingAspects");
+                        JsonNode personalRating = entry.has("personal_rating")
+                                ? entry.get("personal_rating") : entry.get("personalRating");
+                        if (aspects != null && !aspects.isEmpty()
+                                && (personalRating == null || personalRating.isNull())) {
+                            throw new IllegalArgumentException(section.key() + "[" + index
+                                    + "].ratingAspects requires a personal rating");
+                        }
                     } catch (IllegalArgumentException e) {
                         throw new InvalidImportException(e.getMessage(), e);
                     }
@@ -299,6 +312,9 @@ public class DataImportService {
                 movie.personalRating = rating;
             } else {
                 movie.personalRating = null;
+            }
+            if (movie.ratingAspects != null && !movie.ratingAspects.isEmpty() && movie.personalRating == null) {
+                throw new InvalidImportException(fieldPrefix + ".ratingAspects requires a personal rating");
             }
 
             JsonNode castNode = node.get("cast");
@@ -399,7 +415,7 @@ public class DataImportService {
             if (show.rtRating == null) show.rtRating = existing.rtRating;
             if (show.ratingsUpdatedAt == null) show.ratingsUpdatedAt = existing.ratingsUpdatedAt;
             if (show.ratingLastFetched == null) show.ratingLastFetched = existing.ratingLastFetched;
-            if (show.ratingAspects == null && existing.ratingAspects != null) {
+            if (show.ratingAspects == null && show.personalRating != null && existing.ratingAspects != null) {
                 show.ratingAspects = new HashMap<>(existing.ratingAspects);
             }
             Map<Integer, Season> existingSeasons = new HashMap<>();
@@ -421,6 +437,17 @@ public class DataImportService {
     }
 
     public record ImportSummary(int showsImported, int moviesImported, List<String> failedTitles) {}
+
+    private static void validateRatingAspectOwnership(List<RatingAspectOwner> owners, String section) {
+        for (int index = 0; index < owners.size(); index++) {
+            RatingAspectOwner owner = owners.get(index);
+            if (owner.aspects() != null && !owner.aspects().isEmpty() && owner.personalRating() == null) {
+                throw new InvalidImportException(section + "[" + index + "].ratingAspects requires a personal rating");
+            }
+        }
+    }
+
+    private record RatingAspectOwner(Double personalRating, Map<String, Integer> aspects) {}
 
     private record ShowSection(String key, WatchStatus status) {}
 }

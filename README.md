@@ -61,8 +61,8 @@ At startup, `OMDb provider configured` confirms that the key was detected; the k
 | `features.ai-match.llm-daily-limit` | `1000` | AI match computations per user per day |
 | `features.ai-match.backfill.daily-limit` | `60` | Daily AI budget reserved for dossier backfill per user |
 | `features.ai-match.backfill.meta-requests-per-run` | `5` | TMDB-only title metadata fetches per run (`AI_MATCH_BACKFILL_META_REQUESTS_PER_RUN`; cached 180 days; no AI budget used) |
-| `features.ai-match.heuristic-weight` | `0.15` | Final score heuristic weight |
-| `features.ai-match.llm-weight` | `0.85` | Final score LLM weight |
+| `features.ai-match.heuristic-weight` | `0.0` | Final score heuristic weight |
+| `features.ai-match.llm-weight` | `1.0` | Final score LLM weight |
 
 AI match provider environment variables:
 
