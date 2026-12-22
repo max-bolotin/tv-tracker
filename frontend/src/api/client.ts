@@ -1,4 +1,4 @@
-import type { CurrentUser, MovieEntry, MoviePreview, MovieSearchResult, TrackedShow, ShowSearchResult, WatchStatus, MovieStatus } from '../types';
+import type { AiProviderSettingsPageData, AiProviderSettingsSaveResult, CurrentUser, MovieEntry, MoviePreview, MovieSearchResult, RatingAspects, TrackedShow, ShowSearchResult, WatchStatus, MovieStatus, MatchScoreResult } from '../types';
 
 const BASE = '/api';
 
@@ -71,6 +71,13 @@ export const api = {
       body: JSON.stringify({ personalRating }),
     }),
 
+  updateMovieRatingAspects: (id: string, ratingAspects: RatingAspects) =>
+    req<MovieEntry>(`/movies/${encodeURIComponent(id)}/rating-aspects`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ratingAspects }),
+    }),
+
   deleteMovie: (id: string) => req<void>(`/movies/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   refreshMovie: (id: string) => req<MovieEntry>(`/movies/${encodeURIComponent(id)}/refresh`, { method: 'POST' }),
@@ -126,6 +133,13 @@ export const api = {
       body: JSON.stringify({ personalRating }),
     }),
 
+  updateRatingAspects: (id: string, ratingAspects: RatingAspects) =>
+    req<TrackedShow>(`/shows/${encodeURIComponent(id)}/rating-aspects`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ratingAspects }),
+    }),
+
   exportData: () => fetch(BASE + '/data/export').then(r => r.blob()),
 
   importData: (file: File) => {
@@ -137,6 +151,35 @@ export const api = {
   refresh: () => req<{ message: string; nextRefreshAt: string }>('/data/refresh', { method: 'POST' }),
 
   getPopular: (limit = 20) => req<ShowSearchResult[]>(`/shows/popular?limit=${limit}`),
+
+  getMatch: (tmdbId: number, mediaType: 'tv' | 'movie', signal?: AbortSignal) =>
+    req<MatchScoreResult>(`/shows/${tmdbId}/match?mediaType=${mediaType}`, { signal }),
+
+  postMatch: (tmdbId: number, mediaType: 'tv' | 'movie', refresh = false, signal?: AbortSignal) =>
+    req<MatchScoreResult>(`/shows/${tmdbId}/match?mediaType=${mediaType}&refresh=${refresh}`, {
+      method: 'POST',
+      signal,
+    }),
+
+  getMovieMatch: (tmdbId: number, signal?: AbortSignal) =>
+    req<MatchScoreResult>(`/movies/${tmdbId}/match?mediaType=movie`, { signal }),
+
+  postMovieMatch: (tmdbId: number, refresh = false, signal?: AbortSignal) =>
+    req<MatchScoreResult>(`/movies/${tmdbId}/match?mediaType=movie&refresh=${refresh}`, {
+      method: 'POST',
+      signal,
+    }),
+
+  getAiProviderSettings: () => req<AiProviderSettingsPageData>('/ai-provider-settings'),
+
+  saveAiProviderSettings: (settings: { provider: string; model: string; apiKey: string }) =>
+    req<AiProviderSettingsSaveResult>('/ai-provider-settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings),
+    }),
+
+  clearAiProviderSettings: () => req<void>('/ai-provider-settings', { method: 'DELETE' }),
 
   refreshShow: (id: string, force = false) =>
     req<TrackedShow>(`/shows/${id}/refresh${force ? '?force=true' : ''}`, { method: 'POST' }),

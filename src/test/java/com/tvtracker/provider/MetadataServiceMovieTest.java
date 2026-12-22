@@ -5,6 +5,7 @@ import com.tvtracker.model.Actor;
 import com.tvtracker.model.MovieEntry;
 import com.tvtracker.model.MovieStatus;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -26,6 +27,7 @@ class MetadataServiceMovieTest {
         source.title = "Arrival";
         source.tmdbId = 42L;
         source.cast = List.of(new Actor("Amy Adams", "/amy.jpg"));
+        source.ratingAspects = Map.of("story", 2);
         when(tmdb.isConfigured()).thenReturn(true);
         when(tmdb.fetchMovieDetails(42L)).thenReturn(source);
         when(omdb.isConfigured()).thenReturn(false);
@@ -37,6 +39,7 @@ class MetadataServiceMovieTest {
         first.lastRefreshedAt = java.time.Instant.now();
         first.title = "Changed";
         first.cast.getFirst().name = "Changed Actor";
+        first.ratingAspects.put("story", 1);
 
         MovieEntry second = service.fetchMovieDetails(42L).movie();
 
@@ -46,6 +49,7 @@ class MetadataServiceMovieTest {
         assertThat(second.lastRefreshedAt).isNull();
         assertThat(second.title).isEqualTo("Arrival");
         assertThat(second.cast.getFirst().name).isEqualTo("Amy Adams");
+        assertThat(second.ratingAspects).containsEntry("story", 2);
         verify(tmdb, times(1)).fetchMovieDetails(42L);
     }
 

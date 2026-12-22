@@ -43,6 +43,7 @@ class MediaTypeMigrationTest {
         MovieEntry movie = new MovieEntry();
         movie.tmdbId = 42L;
         movie.title = "Example movie";
+        movie.matchGenres = java.util.List.of("Science Fiction");
 
         String json = mapper.writeValueAsString(movie);
         MovieEntry restored = mapper.readValue(json, MovieEntry.class);
@@ -50,6 +51,8 @@ class MediaTypeMigrationTest {
         assertEquals(MediaType.MOVIE, restored.mediaType);
         assertEquals(MovieStatus.PLANNED, restored.status);
         assertEquals("movie", mapper.readTree(json).get("mediaType").asText());
+        assertNull(mapper.readTree(json).get("matchGenres"));
+        assertEquals(java.util.List.of(), restored.matchGenres);
         assertNull(restored.rottenTomatoesScore);
         assertNull(restored.watchedDate);
     }

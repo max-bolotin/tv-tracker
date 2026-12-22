@@ -3,6 +3,7 @@ package com.tvtracker.model;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonAlias;
 import java.util.List;
+import java.util.Map;
 
 /** Human-friendly import/export format. */
 public class ImportExportPayload {
@@ -41,6 +42,9 @@ public class ImportExportPayload {
         @JsonProperty("imdb_rating")
         @JsonAlias("imdbRating")
         public String imdbRating;
+        @JsonProperty("tmdb_rating")
+        @JsonAlias("tmdbRating")
+        public Double tmdbRating;
         @JsonProperty("rt_rating")
         @JsonAlias("rtRating")
         public String rtRating;
@@ -53,6 +57,7 @@ public class ImportExportPayload {
         @JsonProperty("personal_rating")
         @JsonAlias("personalRating")
         public Double personalRating;
+        public Map<String, Integer> ratingAspects;
         public List<Actor> cast;
 
         @JsonProperty("watched_seasons")

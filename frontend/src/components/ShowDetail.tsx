@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { TrackedShow, Episode, WatchStatus } from '../types';
 import { api } from '../api/client';
+import { MatchPanel } from './MatchPanel';
+import { MyRatingModal } from './MyRatingModal';
 
 interface Props {
   show: TrackedShow;
@@ -16,6 +18,7 @@ interface Props {
   onTrack?: () => Promise<TrackedShow | undefined>;
   // Optional handler to untrack (delete) the show when viewing in My Shows context
   onUntrack?: () => Promise<void> | (() => void);
+  onAddOwnProvider?: () => void;
 }
 
 const TODAY = new Date().toISOString().slice(0, 10);
@@ -89,39 +92,22 @@ function applyAllWatched(show: TrackedShow, watched: boolean): TrackedShow {
 }
 
 export function ShowDetail(props: Props) {
-  const { show: initialShow, onClose, onUpdate, onBeforeWrite, onToggleEpisode, onToggleSeason, onToggleAllWatched, onUpdateStatus, onTrack, onUntrack } = props;
+  const { show: initialShow, onClose, onUpdate, onBeforeWrite, onToggleEpisode, onToggleSeason, onToggleAllWatched, onUpdateStatus, onTrack, onUntrack, onAddOwnProvider } = props;
   const [show, setShow] = useState(initialShow);
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [ratingModalOpen, setRatingModalOpen] = useState(false);
-  const [draftRating, setDraftRating] = useState<number | null>(initialShow.personalRating ?? null);
 
   // Keep local state in sync when parent updates the selected show (silent refreshes etc.)
   useEffect(() => {
     setShow(initialShow);
-    setDraftRating(initialShow.personalRating ?? null);
   }, [initialShow]);
 
-  useEffect(() => {
-    const onPopState = () => {
-      setRatingModalOpen(false);
-    };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
-  }, []);
-
   const openRatingModal = () => {
-    if (!window.history.state || (window.history.state as { modal?: string }).modal !== 'show-rating-modal') {
-      window.history.pushState({ modal: 'show-rating-modal' }, '', window.location.pathname + window.location.search);
-    }
-    setDraftRating(show.personalRating ?? 6.0);
     setRatingModalOpen(true);
   };
 
   const closeRatingModal = () => {
     setRatingModalOpen(false);
-    if ((window.history.state as { modal?: string } | null)?.modal === 'show-rating-modal') {
-      window.history.back();
-    }
   };
 
   const toggleExpand = (n: number) =>
@@ -183,23 +169,6 @@ export function ShowDetail(props: Props) {
     } catch {
       setShow(show);
       onUpdate(show);
-    }
-  };
-
-  const handlePersonalRating = async () => {
-    if (draftRating === null) return;
-    const value = Number(draftRating);
-    try {
-      const confirmed = await api.updatePersonalRating(show.id, value);
-      setShow(confirmed);
-      onUpdate(confirmed);
-      setRatingModalOpen(false);
-      if ((window.history.state as { modal?: string } | null)?.modal === 'show-rating-modal') {
-        window.history.back();
-      }
-    } catch (error) {
-      console.error('Rating save failed', error);
-      alert('Failed to save your rating.');
     }
   };
 
@@ -337,49 +306,38 @@ export function ShowDetail(props: Props) {
                   {show.imdbRating}/10
                 </a>
               )}
+              {!show.imdbRating && show.tmdbRating != null && (
+                <span className="rating-tmdb" aria-label={`TMDB rating ${show.tmdbRating.toFixed(1)} out of 10`}>
+                  TMDB {show.tmdbRating.toFixed(1)}/10
+                </span>
+              )}
               {show.rtRating && (
                 <span className="rating-rt" aria-label={`Rotten Tomatoes score ${show.rtRating}`}>
                   <span aria-hidden="true">🍅</span> {show.rtRating}
                 </span>
               )}
             </div>
+            {show.personalRating == null && show.watchStatus === 'NOT_WATCHED' && (
+              <MatchPanel key={`tv:${show.tmdbId}`} tmdbId={show.tmdbId} mediaType="tv" eligible onAddOwnProvider={onAddOwnProvider} />
+            )}
           </div>
         </div>
 
-        {ratingModalOpen && (
-          <div className="rating-modal-backdrop" onClick={closeRatingModal}>
-            <div className="rating-modal" onClick={e => e.stopPropagation()}>
-             <button className="modal-close" onClick={closeRatingModal} aria-label="Close personal rating">✕</button>
-             <h3>My Rating</h3>
-             <div className="rating-editor">
-               <input
-                 type="range"
-                 min={0}
-                 max={10}
-                 step={0.5}
-                 value={draftRating ?? 0}
-                 onChange={e => setDraftRating(Number(e.target.value))}
-                 aria-label="Personal rating"
-               />
-               <div className="rating-scale-labels" aria-hidden="true">
-                 <span>0</span>
-                 <span>2</span>
-                 <span>4</span>
-                 <span>6</span>
-                 <span>8</span>
-                 <span>10</span>
-               </div>
-               <div className="rating-value-display">
-                 {(draftRating ?? 0).toFixed(1).replace(/\.0$/, '')}/10
-               </div>
-             </div>
-             <div className="rating-modal-actions">
-               <button type="button" className="secondary-action" onClick={closeRatingModal}>Close</button>
-               <button type="button" className="primary-action" onClick={handlePersonalRating}>Rate!</button>
-             </div>
-            </div>
-          </div>
-        )}
+        <MyRatingModal
+          key={`show:${show.id}`}
+          entityKey={`show:${show.id}`}
+          title="My Rating"
+          isOpen={ratingModalOpen}
+          record={show}
+          defaultRating={6}
+          saveRating={rating => api.updatePersonalRating(show.id, rating)}
+          saveAspects={ratingAspects => api.updateRatingAspects(show.id, ratingAspects)}
+          onUpdate={updated => {
+            setShow(updated);
+            onUpdate(updated);
+          }}
+          onClose={closeRatingModal}
+        />
 
         <label className="mark-all-watched">
           <input

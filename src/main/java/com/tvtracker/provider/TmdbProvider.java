@@ -15,9 +15,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 @Component
 public class TmdbProvider implements MetadataProvider {
@@ -25,7 +27,10 @@ public class TmdbProvider implements MetadataProvider {
     private final String apiKey;
     private final String baseUrl;
     private final String imageBaseUrl;
-    private final HttpClient http = HttpClient.newHttpClient();
+    private final HttpClient http = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(5))
+            .build();
+    private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(15);
     private final ObjectMapper mapper;
 
     public TmdbProvider(
@@ -97,6 +102,7 @@ public class TmdbProvider implements MetadataProvider {
             movie.tmdbId = tmdbId;
             movie.title = textOrNull(root.path("title"));
             movie.overview = textOrNull(root.path("overview"));
+            movie.matchGenres = names(root.path("genres"));
             movie.releaseDate = textOrNull(root.path("release_date"));
             int runtime = root.path("runtime").asInt(0);
             movie.runtime = runtime > 0 ? runtime : null;
@@ -172,6 +178,13 @@ public class TmdbProvider implements MetadataProvider {
             show.tmdbId = tmdbId;
             show.title = root.path("name").asText();
             show.overview = root.path("overview").asText();
+            double voteAverage = root.path("vote_average").asDouble(0);
+            if (root.path("vote_count").asInt(0) > 0 && voteAverage > 0 && voteAverage <= 10) {
+                show.tmdbRating = voteAverage;
+            }
+            show.matchGenres = names(root.path("genres"));
+            show.matchCreators = names(root.path("created_by"));
+            show.matchNetworks = names(root.path("networks"));
             String firstAir = root.path("first_air_date").asText(null);
             if (firstAir != null && firstAir.length() >= 4) {
                 try { show.firstAirYear = Integer.parseInt(firstAir.substring(0, 4)); } catch (Exception ignored) {}
@@ -222,6 +235,78 @@ public class TmdbProvider implements MetadataProvider {
             return (id != null && !id.isBlank()) ? id : null;
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    public DossierSourceMetadata fetchDossierMetadata(String mediaType, long tmdbId) {
+        String type = "movie".equalsIgnoreCase(mediaType) ? "movie" : "tv";
+        JsonNode details = getDossierEndpoint(type + "/" + tmdbId, tmdbId, "details");
+        JsonNode keywordRoot = getDossierEndpoint(type + "/" + tmdbId + "/keywords", tmdbId, "keywords");
+        JsonNode reviewRoot = getDossierEndpoint(type + "/" + tmdbId + "/reviews?page=1", tmdbId, "reviews");
+
+        JsonNode keywordNodes = "movie".equals(type) ? keywordRoot.path("keywords") : keywordRoot.path("results");
+        if (!keywordNodes.isArray()) keywordNodes = keywordRoot.path("keywords");
+        List<String> keywords = new ArrayList<>();
+        if (keywordNodes.isArray()) {
+            for (JsonNode keyword : keywordNodes) {
+                String name = textOrNull(keyword.path("name"));
+                if (name != null) keywords.add(name);
+            }
+        }
+
+        List<String> reviews = new ArrayList<>();
+        JsonNode reviewNodes = reviewRoot.path("results");
+        if (reviewNodes.isArray()) {
+            for (JsonNode review : reviewNodes) {
+                String content = textOrNull(review.path("content"));
+                if (content == null) continue;
+                reviews.add(content.substring(0, Math.min(350, content.length())));
+                if (reviews.size() == 3) break;
+            }
+        }
+
+        return new DossierSourceMetadata(
+                textOrNull(details.path("tagline")),
+                textOrNull(details.path("status")),
+                "tv".equals(type) ? positiveOrNull(details.path("number_of_seasons")) : null,
+                "tv".equals(type) ? positiveOrNull(details.path("number_of_episodes")) : null,
+                names(details.path("genres")),
+                keywords,
+                reviews);
+    }
+
+    public Optional<TitleMetadata> fetchTitleMetadata(String mediaType, long tmdbId) {
+        if (!isConfigured() || tmdbId <= 0) return Optional.empty();
+        String type = "movie".equalsIgnoreCase(mediaType) ? "movie" : "tv";
+        JsonNode details = getDossierEndpoint(type + "/" + tmdbId, tmdbId, "title details");
+        JsonNode keywordRoot = getDossierEndpoint(type + "/" + tmdbId + "/keywords", tmdbId, "title keywords");
+        JsonNode keywordNodes = "movie".equals(type) ? keywordRoot.path("keywords") : keywordRoot.path("results");
+        if (!keywordNodes.isArray()) keywordNodes = keywordRoot.path("keywords");
+        if (details.path("id").asLong(-1) != tmdbId || !keywordNodes.isArray()) return Optional.empty();
+        return Optional.of(new TitleMetadata(names(details.path("genres")), names(keywordNodes)));
+    }
+
+    public record TitleMetadata(List<String> genres, List<String> keywords) {
+        public TitleMetadata {
+            genres = genres == null ? List.of() : List.copyOf(genres);
+            keywords = keywords == null ? List.of() : List.copyOf(keywords);
+        }
+    }
+
+    private JsonNode getDossierEndpoint(String path, long tmdbId, String source) {
+        if (!isConfigured()) return mapper.createObjectNode();
+        try {
+            String url = UriComponentsBuilder.fromUriString(baseUrl + "/" + path)
+                    .queryParam("api_key", apiKey)
+                    .queryParam("language", "en-US")
+                    .build()
+                    .encode()
+                    .toUriString();
+            return get(url);
+        } catch (Exception e) {
+            getLogger(TmdbProvider.class).debug(
+                    "TMDB dossier {} fetch failed for title {} ({})", source, tmdbId, e.getClass().getSimpleName());
+            return mapper.createObjectNode();
         }
     }
 
@@ -341,14 +426,14 @@ public class TmdbProvider implements MetadataProvider {
     }
 
     private JsonNode get(String url) throws Exception {
-        HttpRequest req = HttpRequest.newBuilder(URI.create(url)).GET().build();
+        HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(REQUEST_TIMEOUT).GET().build();
         HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
         if (resp.statusCode() != 200) throw new RuntimeException("HTTP " + resp.statusCode());
         return mapper.readTree(resp.body());
     }
 
     private JsonNode getMovie(String url, long tmdbId) throws Exception {
-        HttpRequest req = HttpRequest.newBuilder(URI.create(url)).GET().build();
+        HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(REQUEST_TIMEOUT).GET().build();
         HttpResponse<String> resp = http.send(req, HttpResponse.BodyHandlers.ofString());
         if (resp.statusCode() == 404) {
             throw new MovieNotFoundException(String.valueOf(tmdbId));
@@ -365,5 +450,21 @@ public class TmdbProvider implements MetadataProvider {
         }
         String value = node.asText();
         return value.isBlank() ? null : value;
+    }
+
+    private static Integer positiveOrNull(JsonNode node) {
+        int value = node == null || node.isMissingNode() || node.isNull() ? 0 : node.asInt(0);
+        return value > 0 ? value : null;
+    }
+
+    private static List<String> names(JsonNode nodes) {
+        List<String> names = new ArrayList<>();
+        if (nodes != null && nodes.isArray()) {
+            for (JsonNode node : nodes) {
+                String name = textOrNull(node.path("name"));
+                if (name != null) names.add(name);
+            }
+        }
+        return names;
     }
 }

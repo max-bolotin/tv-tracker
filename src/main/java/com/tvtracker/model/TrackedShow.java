@@ -1,11 +1,13 @@
 package com.tvtracker.model;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import com.fasterxml.jackson.annotation.Nulls;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class TrackedShow {
@@ -24,11 +26,16 @@ public class TrackedShow {
     public List<Season> seasons = new ArrayList<>();
     public List<Actor> cast = new ArrayList<>();
     public String imdbRating;        // e.g. "8.2" or null
+    public Double tmdbRating;        // TMDB user average, separate from IMDb
     public String rtRating;          // e.g. "94%" or null
     public Double personalRating;     // 0.0-10.0 in 0.5 increments, null if unset
+    public Map<String, Integer> ratingAspects;
     public String ratingsUpdatedAt;  // ISO-8601 date string, null if never fetched
     public String ratingLastFetched; // new: alias / per-scheduler marker, ISO-8601, nullable
     public Instant metadataLastRefreshedAt;
+    @JsonIgnore public List<String> matchGenres = new ArrayList<>();
+    @JsonIgnore public List<String> matchCreators = new ArrayList<>();
+    @JsonIgnore public List<String> matchNetworks = new ArrayList<>();
 
     public TrackedShow() {}
 
@@ -47,10 +54,14 @@ public class TrackedShow {
         c.productionStatus = this.productionStatus;
         c.watchStatus = this.watchStatus;
         c.imdbRating = this.imdbRating;
+        c.tmdbRating = this.tmdbRating;
         c.rtRating = this.rtRating;
         c.ratingsUpdatedAt = this.ratingsUpdatedAt;
         c.ratingLastFetched = this.ratingLastFetched;
         c.metadataLastRefreshedAt = this.metadataLastRefreshedAt;
+        c.matchGenres = this.matchGenres == null ? new ArrayList<>() : new ArrayList<>(this.matchGenres);
+        c.matchCreators = this.matchCreators == null ? new ArrayList<>() : new ArrayList<>(this.matchCreators);
+        c.matchNetworks = this.matchNetworks == null ? new ArrayList<>() : new ArrayList<>(this.matchNetworks);
         c.cast = new ArrayList<>();
         if (this.cast != null) {
             for (Actor actor : this.cast) {
@@ -119,10 +130,14 @@ public class TrackedShow {
     public void setImdbId(String imdbId) { this.imdbId = imdbId; }
     public String getImdbRating() { return imdbRating; }
     public void setImdbRating(String imdbRating) { this.imdbRating = imdbRating; }
+    public Double getTmdbRating() { return tmdbRating; }
+    public void setTmdbRating(Double tmdbRating) { this.tmdbRating = tmdbRating; }
     public String getRtRating() { return rtRating; }
     public void setRtRating(String rtRating) { this.rtRating = rtRating; }
     public Double getPersonalRating() { return personalRating; }
     public void setPersonalRating(Double personalRating) { this.personalRating = personalRating; }
+    public Map<String, Integer> getRatingAspects() { return ratingAspects; }
+    public void setRatingAspects(Map<String, Integer> ratingAspects) { this.ratingAspects = ratingAspects; }
     public String getRatingsUpdatedAt() { return ratingsUpdatedAt; }
     public void setRatingsUpdatedAt(String ratingsUpdatedAt) { this.ratingsUpdatedAt = ratingsUpdatedAt; }
     public String getTitle() { return title; }

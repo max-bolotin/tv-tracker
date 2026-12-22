@@ -1,12 +1,13 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { MovieDetail } from '../components/MovieDetail';
 import { api } from '../api/client';
-import type { MovieEntry } from '../types';
+import type { MovieEntry, MoviePreview } from '../types';
 
 vi.mock('../api/client', () => ({
   api: {
     updateMovieRating: vi.fn(),
+    updateMovieRatingAspects: vi.fn(),
   },
 }));
 
@@ -16,8 +17,26 @@ const movie: MovieEntry = {
   title: 'Arrival',
   status: 'PLANNED',
 };
+const preview: MoviePreview = {
+  tmdbId: 1,
+  title: 'Arrival',
+  status: 'PLANNED',
+};
 
 describe('MovieDetail personal rating', () => {
+  it('shows match prediction for an unrated, unwatched search preview', () => {
+    render(
+      <MovieDetail
+        movie={preview}
+        onClose={vi.fn()}
+        onUpdate={vi.fn()}
+        onDelete={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Will I love it?' })).toBeInTheDocument();
+  });
+
   it('keeps an unset rating null unless the slider is changed', () => {
     vi.mocked(api.updateMovieRating).mockResolvedValue(movie);
     render(
@@ -93,5 +112,38 @@ describe('MovieDetail personal rating', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Rate!' }));
 
     expect(api.updateMovieRating).toHaveBeenCalledWith('movie/1', null);
+  });
+
+  it('opens saved movie details and autosaves updated selections to local movie data', async () => {
+    const updatedMovie: MovieEntry = {
+      ...movie,
+      personalRating: 8,
+      ratingAspects: { story: 3, pacing: 1 },
+    };
+    const onUpdate = vi.fn();
+    vi.mocked(api.updateMovieRatingAspects).mockResolvedValue(updatedMovie);
+    render(
+      <MovieDetail
+        movie={{ ...movie, personalRating: 8, ratingAspects: { story: 3 } }}
+        onClose={vi.fn()}
+        onUpdate={onUpdate}
+        onDelete={vi.fn()}
+        tracked
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'My Rating: 8.0/10' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add details' }));
+    expect(within(screen.getByRole('radiogroup', { name: 'Story' })).getByRole('radio', { name: 'Great' })).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Pacing' })).getByRole('radio', { name: 'Weak' }));
+
+    await waitFor(() => {
+      expect(api.updateMovieRatingAspects).toHaveBeenCalledWith('movie/1', { story: 3, pacing: 1 });
+    });
+    await waitFor(() => {
+      expect(onUpdate).toHaveBeenLastCalledWith(expect.objectContaining({
+        ratingAspects: { story: 3, pacing: 1 },
+      }));
+    });
   });
 });

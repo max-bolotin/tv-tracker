@@ -1,7 +1,9 @@
 package com.tvtracker.controller;
 
 import com.tvtracker.exception.InvalidMovieRequestException;
+import com.tvtracker.exception.InvalidRatingAspectsException;
 import com.tvtracker.exception.MovieNotFoundException;
+import com.tvtracker.exception.GlobalExceptionHandler;
 import com.tvtracker.model.MovieEntry;
 import com.tvtracker.model.MovieStatus;
 import com.tvtracker.provider.MetadataService;
@@ -20,7 +22,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -133,6 +137,7 @@ class MovieControllerTest {
     @Test
     void personalRatingAllowsHalfStepsAndNullToClear() throws Exception {
         MovieEntry movie = movie("Arrival", 42L);
+        movie.ratingAspects = Map.of("story", 3);
         when(storage.findById(USER_ID, "movie-id")).thenReturn(Optional.of(movie));
         when(storage.update(eq(USER_ID), eq("movie-id"), any())).thenAnswer(invocation -> {
             ((Consumer<MovieEntry>) invocation.getArgument(2)).accept(movie);
@@ -141,9 +146,66 @@ class MovieControllerTest {
 
         controller.updatePersonalRating("movie-id", new MovieController.PersonalRatingUpdate(8.5));
         assertThat(movie.personalRating).isEqualTo(8.5);
+        assertThat(movie.ratingAspects).containsEntry("story", 3);
 
         controller.updatePersonalRating("movie-id", new MovieController.PersonalRatingUpdate(null));
         assertThat(movie.personalRating).isNull();
+        assertThat(movie.ratingAspects).isNull();
+    }
+
+    @Test
+    void ratingAspectsAreValidatedAndSaved() throws Exception {
+        MovieEntry movie = movie("Arrival", 42L);
+        movie.personalRating = 8.5;
+        ObjectMapper mapper = new ObjectMapper();
+        when(storage.update(eq(USER_ID), eq("movie-id"), any())).thenAnswer(invocation -> {
+            ((Consumer<MovieEntry>) invocation.getArgument(2)).accept(movie);
+            return movie;
+        });
+
+        MovieEntry result = controller.updateRatingAspects(
+                "movie-id", mapper.readTree("{\"ratingAspects\":{\"story\":2,\"fidelity\":3}}"));
+
+        assertThat(result.ratingAspects).containsExactlyInAnyOrderEntriesOf(
+                Map.of("story", 2, "fidelity", 3));
+        assertThatThrownBy(() -> controller.updateRatingAspects(
+                "movie-id", mapper.readTree("{\"ratingAspects\":{\"unknown\":1}}")))
+                .isInstanceOf(InvalidRatingAspectsException.class);
+        assertThatThrownBy(() -> controller.updateRatingAspects(
+                "movie-id", mapper.readTree("{\"ratingAspects\":{\"tone\":2.5}}")))
+                .isInstanceOf(InvalidRatingAspectsException.class);
+    }
+
+    @Test
+    void ratingAspectsRequirePropertyAndOverallRatingButNullOrEmptyClears() throws Exception {
+        MovieEntry movie = movie("Arrival", 42L);
+        ObjectMapper mapper = new ObjectMapper();
+        when(storage.update(eq(USER_ID), eq("movie-id"), any())).thenAnswer(invocation -> {
+            ((Consumer<MovieEntry>) invocation.getArgument(2)).accept(movie);
+            return movie;
+        });
+
+        assertThatThrownBy(() -> controller.updateRatingAspects("movie-id", mapper.readTree("{}")))
+                .isInstanceOf(InvalidRatingAspectsException.class);
+        assertThatThrownBy(() -> controller.updateRatingAspects(
+                "movie-id", mapper.readTree("{\"ratingAspects\":{\"story\":3}}")))
+                .isInstanceOf(InvalidRatingAspectsException.class);
+
+        movie.personalRating = 8.0;
+        movie.ratingAspects = Map.of("story", 3);
+        controller.updateRatingAspects("movie-id", mapper.readTree("{\"ratingAspects\":null}"));
+        assertThat(movie.ratingAspects).isNull();
+        movie.ratingAspects = Map.of("story", 3);
+        controller.updateRatingAspects("movie-id", mapper.readTree("{\"ratingAspects\":{}}"));
+        assertThat(movie.ratingAspects).isNull();
+    }
+
+    @Test
+    void invalidRatingAspectsAreReturnedAsBadRequest() {
+        var response = new GlobalExceptionHandler()
+                .handleInvalidRatingAspects(new InvalidRatingAspectsException("invalid"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
     @Test
@@ -160,6 +222,7 @@ class MovieControllerTest {
         latest.status = MovieStatus.PLANNED;
         latest.watchedDate = null;
         latest.personalRating = 6.5;
+        latest.ratingAspects = Map.of("story", 1, "tone", 3);
         latest.imdbRating = "8.2";
         latest.rottenTomatoesScore = "92%";
         when(storage.findById(USER_ID, "movie-id")).thenReturn(Optional.of(existing));
@@ -176,6 +239,8 @@ class MovieControllerTest {
         assertThat(result.status).isEqualTo(MovieStatus.PLANNED);
         assertThat(result.watchedDate).isNull();
         assertThat(result.personalRating).isEqualTo(6.5);
+        assertThat(result.ratingAspects).containsExactlyInAnyOrderEntriesOf(
+                Map.of("story", 1, "tone", 3));
         assertThat(result.imdbRating).isEqualTo("8.2");
         assertThat(result.rottenTomatoesScore).isEqualTo("92%");
         assertThat(result.lastRefreshedAt).isEqualTo(Instant.parse("2026-10-22T00:00:00Z"));

@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { MovieEntry, MoviePreview } from '../types';
 import { formatMovieReleaseDate } from '../utils/formatMovieReleaseDate';
+import { MatchPanel } from './MatchPanel';
+import { MyRatingModal } from './MyRatingModal';
 
 interface Props {
   movie: MovieEntry | MoviePreview;
@@ -10,6 +12,7 @@ interface Props {
   onDelete: () => void;
   tracked?: boolean;
   onTrack?: () => Promise<MovieEntry | undefined>;
+  onAddOwnProvider?: () => void;
 }
 
 export function MovieDetail({
@@ -19,18 +22,18 @@ export function MovieDetail({
   onDelete,
   tracked,
   onTrack,
+  onAddOwnProvider,
 }: Props) {
   const [movie, setMovie] = useState<MovieEntry | MoviePreview>(initialMovie);
   const [isTracked, setIsTracked] = useState(tracked ?? Boolean(initialMovie.id));
   const [ratingOpen, setRatingOpen] = useState(false);
-  const [rating, setRating] = useState<number | null>(initialMovie.personalRating ?? null);
   const [error, setError] = useState<string | null>(null);
   const watched = movie.status === 'WATCHED';
   const releaseDate = formatMovieReleaseDate(movie.releaseDate);
+  const trackedMovie = isTracked && movie.id ? movie as MovieEntry : null;
 
   useEffect(() => {
     setMovie(initialMovie);
-    setRating(initialMovie.personalRating ?? null);
   }, [initialMovie]);
 
   useEffect(() => {
@@ -51,19 +54,6 @@ export function MovieDetail({
     } catch (cause) {
       console.error('Failed to update movie status', cause);
       setError('Could not update the movie status. Please try again.');
-    }
-  };
-
-  const saveRating = async () => {
-    if (!isTracked || !movie.id) return;
-    try {
-      setError(null);
-      const updated = await api.updateMovieRating(movie.id, rating);
-      updateMovie(updated);
-      setRatingOpen(false);
-    } catch (cause) {
-      console.error('Failed to save movie rating', cause);
-      setError('Could not save your rating. Please try again.');
     }
   };
 
@@ -96,10 +86,7 @@ export function MovieDetail({
               {isTracked ? (
                 <>
                   <button className="untrack-btn" onClick={onDelete}>Untrack</button>
-                  <button className="my-rating-btn" onClick={() => {
-                    setRating(movie.personalRating ?? null);
-                    setRatingOpen(true);
-                  }}>
+                  <button className="my-rating-btn" onClick={() => setRatingOpen(true)}>
                     {movie.personalRating != null ? `My Rating: ${movie.personalRating.toFixed(1)}/10` : 'My Rating'}
                   </button>
                   <button className="primary-action" onClick={() => void setStatus(watched ? 'PLANNED' : 'WATCHED')}>
@@ -144,6 +131,9 @@ export function MovieDetail({
               )}
             </div>
             {error && <p className="movie-error" role="alert">{error}</p>}
+            {movie.personalRating == null && movie.status !== 'WATCHED' && (
+              <MatchPanel key={`movie:${movie.tmdbId}`} tmdbId={movie.tmdbId} mediaType="movie" eligible onAddOwnProvider={onAddOwnProvider} />
+            )}
             {movie.cast && movie.cast.length > 0 && (
               <div className="cast-section" aria-label="Cast members">
                 <div className="cast-row">
@@ -170,36 +160,20 @@ export function MovieDetail({
           </div>
         </div>
       </div>
-      {ratingOpen && (
-        <div className="rating-modal-backdrop" onClick={event => {
-          event.stopPropagation();
-          setRatingOpen(false);
-        }}>
-          <div className="rating-modal" onClick={event => event.stopPropagation()}>
-            <button className="modal-close" onClick={() => setRatingOpen(false)} aria-label="Close personal rating">✕</button>
-            <h3>My Rating</h3>
-            <div className="rating-editor">
-              <input type="range" min={0} max={10} step={0.5} value={rating ?? 0}
-                     onChange={event => setRating(Number(event.target.value))} aria-label="Personal rating" />
-              <div className="rating-scale-labels" aria-hidden="true">
-                <span>0</span><span>2</span><span>4</span><span>6</span><span>8</span><span>10</span>
-              </div>
-              <div className="rating-value-display">
-                {rating == null ? 'Not rated' : `${rating.toFixed(1).replace(/\.0$/, '')}/10`}
-              </div>
-            </div>
-            <div className="rating-modal-actions">
-              {rating == null && (
-                <button type="button" className="secondary-action" onClick={() => setRating(0)}>
-                  Set rating to 0
-                </button>
-              )}
-              <button type="button" className="secondary-action" onClick={() => setRating(null)}>Clear rating</button>
-              <button type="button" className="secondary-action" onClick={() => setRatingOpen(false)}>Close</button>
-              <button type="button" className="primary-action" onClick={() => void saveRating()}>Rate!</button>
-            </div>
-          </div>
-        </div>
+      {trackedMovie && (
+        <MyRatingModal
+          key={`movie:${trackedMovie.id}`}
+          entityKey={`movie:${trackedMovie.id}`}
+          title="My Rating"
+          isOpen={ratingOpen}
+          record={trackedMovie}
+          defaultRating={null}
+          allowClearRating
+          saveRating={value => api.updateMovieRating(trackedMovie.id, value)}
+          saveAspects={ratingAspects => api.updateMovieRatingAspects(trackedMovie.id, ratingAspects)}
+          onUpdate={updateMovie}
+          onClose={() => setRatingOpen(false)}
+        />
       )}
     </div>
   );

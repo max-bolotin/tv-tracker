@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -149,9 +150,15 @@ class DataImportServiceTest {
   void exportedV2PayloadRoundTripsBothShowsAndMovies() throws Exception {
     TrackedShow originalShow = show("Arrival: The Series", WatchStatus.WATCHING_NOW);
     originalShow.seasons = List.of();
+    originalShow.tmdbId = 99L;
+    originalShow.personalRating = 8.5;
+    originalShow.ratingAspects = Map.of("story", 3);
     ImportExportPayload payload = new ImportService().toPayload(List.of(originalShow));
     payload.version = 2;
-    payload.movies = List.of(movie(42L, "Arrival"));
+    MovieEntry originalMovie = movie(42L, "Arrival");
+    originalMovie.personalRating = 7.5;
+    originalMovie.ratingAspects = Map.of("pacing", 1, "tone", 2);
+    payload.movies = List.of(originalMovie);
 
     importJson(mapper.writeValueAsString(payload), "alice");
 
@@ -160,8 +167,79 @@ class DataImportServiceTest {
     assertEquals(1, importedShows.size());
     assertEquals("Arrival: The Series", importedShows.getFirst().title);
     assertEquals(WatchStatus.WATCHING_NOW, importedShows.getFirst().watchStatus);
+    assertEquals(Map.of("story", 3), importedShows.getFirst().ratingAspects);
     assertEquals(1, importedMovies.size());
     assertEquals("Arrival", importedMovies.getFirst().title);
+    assertEquals(Map.of("pacing", 1, "tone", 2), importedMovies.getFirst().ratingAspects);
+  }
+
+  @Test
+  void importWithoutAspectsPreservesExistingShowAndMovieAspects() throws Exception {
+    TrackedShow existingShow = show("Series", WatchStatus.FINISHED);
+    existingShow.tmdbId = 401L;
+    existingShow.personalRating = 8.0;
+    existingShow.ratingAspects = Map.of("characters", 3);
+    showStorage.saveAll("alice", List.of(existingShow));
+    MovieEntry existingMovie = movie(402L, "Film");
+    existingMovie.personalRating = 7.0;
+    existingMovie.ratingAspects = Map.of("world", 2);
+    movieStorage.save("alice", existingMovie);
+
+    importJson("""
+        {
+          "shows":[{"title":"Updated series","tmdb_id":401,"personal_rating":8.0}],
+          "movies":[{"tmdbId":402,"title":"Updated film","personalRating":7.0}]
+        }
+        """, "alice");
+
+    assertEquals(Map.of("characters", 3),
+        showStorage.loadForImport("alice").getFirst().ratingAspects);
+    assertEquals(Map.of("world", 2), movieStorage.load("alice").getFirst().ratingAspects);
+  }
+
+  @Test
+  void explicitlyEmptyAspectMapsClearExistingAspects() throws Exception {
+    TrackedShow existingShow = show("Series", WatchStatus.WATCHING_NOW);
+    existingShow.tmdbId = 411L;
+    existingShow.ratingAspects = Map.of("story", 3);
+    showStorage.saveAll("alice", List.of(existingShow));
+    MovieEntry existingMovie = movie(412L, "Film");
+    existingMovie.ratingAspects = Map.of("tone", 2);
+    movieStorage.save("alice", existingMovie);
+
+    importJson("""
+        {
+          "shows":[{"title":"Series","tmdb_id":411,"ratingAspects":{}}],
+          "movies":[{"tmdbId":412,"ratingAspects":{}}]
+        }
+        """, "alice");
+
+    assertNull(showStorage.loadForImport("alice").getFirst().ratingAspects);
+    assertNull(movieStorage.load("alice").getFirst().ratingAspects);
+    assertTrue(!Files.readString(tempDir.resolve("users").resolve("alice.json")).contains("ratingAspects"));
+    assertTrue(!Files.readString(tempDir.resolve("movies").resolve("alice.json")).contains("ratingAspects"));
+  }
+
+  @Test
+  void importRejectsUnknownAspectKeysAndValuesOutsideRange() {
+    for (String invalid : List.of(
+        "{\"shows\":[{\"ratingAspects\":{\"unknown\":2}}]}",
+        "{\"shows\":[{\"ratingAspects\":{\"story\":4}}]}",
+        "{\"shows\":[{\"ratingAspects\":{\"story\":1.5}}]}",
+        "{\"movies\":[{\"tmdbId\":42,\"ratingAspects\":{\"unknown\":1}}]}",
+        "{\"movies\":[{\"tmdbId\":43,\"ratingAspects\":{\"tone\":0}}]}",
+        "{\"movies\":[{\"tmdbId\":44,\"ratingAspects\":{\"tone\":2.5}}]}")) {
+      assertThrows(InvalidImportException.class, () -> importJson(invalid, "alice"));
+    }
+  }
+
+  @Test
+  void importRejectsAspectsWithoutPersonalRatingsForShowsAndMovies() {
+    for (String invalid : List.of(
+        "{\"shows\":[{\"title\":\"Series\",\"ratingAspects\":{\"story\":3}}]}",
+        "{\"movies\":[{\"tmdbId\":42,\"ratingAspects\":{\"story\":3}}]}")) {
+      assertThrows(InvalidImportException.class, () -> importJson(invalid, "alice"));
+    }
   }
 
   @Test

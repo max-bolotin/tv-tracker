@@ -4,6 +4,7 @@ import com.tvtracker.exception.UpstreamServiceException;
 import com.tvtracker.model.Season;
 import com.tvtracker.model.Actor;
 import com.tvtracker.model.MovieEntry;
+import com.tvtracker.model.RatingAspects;
 import com.tvtracker.model.MovieSearchResult;
 import com.tvtracker.model.ShowSearchResult;
 import com.tvtracker.model.ProductionStatus;
@@ -344,12 +345,16 @@ public class MetadataService {
       merged.id = fromTmdb.id != null ? fromTmdb.id : fromTvmaze.id;
       merged.tmdbId = fromTmdb.tmdbId != null ? fromTmdb.tmdbId : fromTvmaze.tmdbId;
       merged.tvmazeId = fromTmdb.tvmazeId != null ? fromTmdb.tvmazeId : fromTvmaze.tvmazeId;
+      merged.tmdbRating = fromTmdb.tmdbRating;
       merged.title = fromTmdb.title != null ? fromTmdb.title : fromTvmaze.title;
       merged.overview = fromTmdb.overview != null ? fromTmdb.overview : fromTvmaze.overview;
       merged.posterPath = fromTmdb.posterPath != null ? fromTmdb.posterPath : fromTvmaze.posterPath;
       merged.productionStatus = fromTmdb.productionStatus != null ? fromTmdb.productionStatus
           : fromTvmaze.productionStatus;
       merged.cast = fromTmdb.cast != null && !fromTmdb.cast.isEmpty() ? fromTmdb.cast : fromTvmaze.cast;
+      merged.matchGenres = fromTmdb.matchGenres;
+      merged.matchCreators = fromTmdb.matchCreators;
+      merged.matchNetworks = fromTmdb.matchNetworks;
       log.debug("fetchDetails: merged show='{}' castSize={} fromTmdb={} fromTvmaze={}",
           merged.title,
           merged.cast == null ? 0 : merged.cast.size(),
@@ -527,9 +532,11 @@ public class MetadataService {
         copy.cast.add(new Actor(actor.name, actor.profilePath, actor.linkUrl));
       }
     }
+    copy.matchGenres = source.matchGenres == null ? new ArrayList<>() : new ArrayList<>(source.matchGenres);
     copy.imdbRating = source.imdbRating;
     copy.rottenTomatoesScore = source.rottenTomatoesScore;
     copy.personalRating = source.personalRating;
+    copy.ratingAspects = RatingAspects.copyAndValidate(source.ratingAspects);
     copy.status = source.status;
     copy.watchedDate = source.watchedDate;
     copy.lastRefreshedAt = source.lastRefreshedAt;

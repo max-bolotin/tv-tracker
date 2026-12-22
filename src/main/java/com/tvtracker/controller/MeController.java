@@ -1,6 +1,7 @@
 package com.tvtracker.controller;
 
 import com.tvtracker.model.CurrentUser;
+import com.tvtracker.match.UserPlan;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.core.user.OAuth2User;
@@ -26,6 +27,11 @@ public class MeController {
         String email = attrs.get("email") == null ? null : String.valueOf(attrs.get("email"));
         String picture = attrs.get("picture") == null ? null : String.valueOf(attrs.get("picture"));
 
-        return ResponseEntity.ok(new CurrentUser(id, name, email, picture));
+        UserPlan plan = UserPlan.FREE;
+        Object planValue = attrs.get("plan");
+        if (planValue != null) {
+            try { plan = UserPlan.valueOf(String.valueOf(planValue).trim().toUpperCase()); } catch (Exception ignored) {}
+        }
+        return ResponseEntity.ok(new CurrentUser(id, name, email, picture, plan));
     }
 }

@@ -190,6 +190,14 @@ public class JsonStorageService {
         return new File(storageRoot, normalizedUserId + ".json");
     }
 
+    private File resolveSharedJsonFile(String fileName) {
+        if (fileName == null || !fileName.matches("[A-Za-z0-9._-]+\\.json")) {
+            throw new IllegalArgumentException("Invalid shared JSON file name");
+        }
+        File parent = legacySingleFileMode ? defaultFile.getAbsoluteFile().getParentFile() : storageRoot;
+        return new File(parent, fileName);
+    }
+
     /**
      * Lists all known user IDs by inspecting the storage directory.
      */
@@ -202,11 +210,26 @@ public class JsonStorageService {
         List<String> ids = new ArrayList<>();
         for (File f : files) {
             String name = f.getName();
-            if (name.endsWith(".json")) {
+            if (name.endsWith(".json")
+                    && !Set.of("title-dossiers.json", "match-scores.json", "title-meta.json").contains(name)) {
                 ids.add(name.substring(0, name.length() - 5));
             }
         }
         return ids;
+    }
+
+    public synchronized <T> T readSharedJson(String fileName, TypeReference<T> type, T emptyValue)
+            throws IOException {
+        File file = resolveSharedJsonFile(fileName);
+        if (!file.exists()) return emptyValue;
+        T value = mapper.readValue(file, type);
+        return value == null ? emptyValue : value;
+    }
+
+    public synchronized void writeSharedJson(String fileName, Object value) throws IOException {
+        Path file = resolveSharedJsonFile(fileName).toPath();
+        byte[] content = mapper.writerWithDefaultPrettyPrinter().writeValueAsBytes(value);
+        writeAtomically(file, content);
     }
 
     private void ensureDefaultUserFile() throws IOException {

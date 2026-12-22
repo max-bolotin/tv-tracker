@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -70,10 +71,14 @@ public class ImportService {
     show.productionStatus = parseProductionStatus(imported.productionStatus);
     show.watchStatus = sourceSection;
     show.imdbRating = imported.imdbRating;
+    show.tmdbRating = imported.tmdbRating;
     show.rtRating = imported.rtRating;
     show.ratingsUpdatedAt = imported.ratingsUpdatedAt;
     show.ratingLastFetched = imported.ratingLastFetched;
     show.personalRating = imported.personalRating;
+    show.ratingAspects = imported.ratingAspects == null
+        ? null
+        : new LinkedHashMap<>(imported.ratingAspects);
     show.cast = imported.cast == null ? new ArrayList<>() : new ArrayList<>(imported.cast);
     show.seasons = imported.seasons == null
         ? new ArrayList<>()
@@ -146,10 +151,14 @@ public class ImportService {
       entry.overview = show.overview;
       entry.productionStatus = show.productionStatus == null ? null : show.productionStatus.name();
       entry.imdbRating = show.imdbRating;
+      entry.tmdbRating = show.tmdbRating;
       entry.rtRating = show.rtRating;
       entry.ratingsUpdatedAt = show.ratingsUpdatedAt;
       entry.ratingLastFetched = show.ratingLastFetched;
       entry.personalRating = show.personalRating;
+      entry.ratingAspects = show.ratingAspects == null
+          ? null
+          : new LinkedHashMap<>(show.ratingAspects);
       entry.cast = show.cast == null ? new ArrayList<>() : new ArrayList<>(show.cast);
       entry.seasons = toSeasonDetails(seasons);
       if (show.watchStatus == WatchStatus.WATCHING_NOW) {

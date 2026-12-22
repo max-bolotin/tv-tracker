@@ -1,6 +1,9 @@
 export type WatchStatus = 'WATCHING_NOW' | 'NOT_WATCHED' | 'UP_TO_DATE' | 'FINISHED' | 'DROPPED';
 export type ProductionStatus = 'ONGOING' | 'ENDED';
 export type MovieStatus = 'PLANNED' | 'WATCHED';
+export type RatingAspectKey = 'story' | 'pacing' | 'characters' | 'world' | 'tone' | 'fidelity';
+export type RatingAspectValue = 1 | 2 | 3;
+export type RatingAspects = Partial<Record<RatingAspectKey, RatingAspectValue>>;
 
 export interface MovieEntry {
   id: string;
@@ -15,6 +18,7 @@ export interface MovieEntry {
   imdbRating?: string;
   rottenTomatoesScore?: string;
   personalRating?: number | null;
+  ratingAspects?: RatingAspects | null;
   status: MovieStatus;
   watchedDate?: string;
   lastRefreshedAt?: string;
@@ -66,8 +70,10 @@ export interface TrackedShow {
   seasons: Season[];
   cast?: Actor[];
   imdbRating?: string;
+  tmdbRating?: number | null;
   rtRating?: string;
   personalRating?: number | null;
+  ratingAspects?: RatingAspects | null;
 }
 
 export interface ShowSearchResult {
@@ -86,4 +92,43 @@ export interface CurrentUser {
   name: string;
   email?: string | null;
   picture?: string | null;
+}
+
+export interface MatchScoreResult {
+  percent: number;
+  verdict: 'LIKELY_FAVORITE' | 'LIKELY_LIKE' | 'UNSURE' | 'UNLIKELY';
+  confidence: 'low' | 'medium' | 'high';
+  reason: string;
+  source: 'LLM' | 'HEURISTIC';
+  provider?: string | null;
+  cached: boolean;
+  computedAt: string;
+  ratingCount?: number | null;
+  requiredRatings?: number | null;
+  providerWarning?: string | null;
+}
+
+export interface AiProviderOption {
+  id: string;
+  label: string;
+}
+
+export interface AiProviderSettings {
+  provider: string | null;
+  model: string | null;
+  apiKeyConfigured: boolean;
+  lastTestValid: boolean | null;
+  lastTestMessage: string | null;
+  lastTestedAt: string | null;
+}
+
+export interface AiProviderSettingsPageData {
+  providers: AiProviderOption[];
+  settings: AiProviderSettings;
+}
+
+export interface AiProviderSettingsSaveResult {
+  settings: AiProviderSettings;
+  valid: boolean;
+  message: string;
 }
