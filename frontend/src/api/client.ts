@@ -1,4 +1,4 @@
-import type { AiProviderSettingsPageData, AiProviderSettingsSaveResult, CurrentUser, MovieEntry, MoviePreview, MovieSearchResult, TrackedShow, ShowSearchResult, WatchStatus, MovieStatus, MatchScoreResult } from '../types';
+import type { AiProviderSettingsPageData, AiProviderSettingsSaveResult, CurrentUser, MovieEntry, MoviePreview, MovieSearchResult, RatingAspects, TrackedShow, ShowSearchResult, WatchStatus, MovieStatus, MatchScoreResult } from '../types';
 
 const BASE = '/api';
 
@@ -71,6 +71,13 @@ export const api = {
       body: JSON.stringify({ personalRating }),
     }),
 
+  updateMovieRatingAspects: (id: string, ratingAspects: RatingAspects) =>
+    req<MovieEntry>(`/movies/${encodeURIComponent(id)}/rating-aspects`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ratingAspects }),
+    }),
+
   deleteMovie: (id: string) => req<void>(`/movies/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   refreshMovie: (id: string) => req<MovieEntry>(`/movies/${encodeURIComponent(id)}/refresh`, { method: 'POST' }),
@@ -124,6 +131,13 @@ export const api = {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ personalRating }),
+    }),
+
+  updateRatingAspects: (id: string, ratingAspects: RatingAspects) =>
+    req<TrackedShow>(`/shows/${encodeURIComponent(id)}/rating-aspects`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ratingAspects }),
     }),
 
   exportData: () => fetch(BASE + '/data/export').then(r => r.blob()),

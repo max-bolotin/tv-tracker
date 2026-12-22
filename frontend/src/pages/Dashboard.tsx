@@ -655,6 +655,7 @@ export function Dashboard() {
   // Back button handler
   useEffect(() => {
     const onPop = (e: PopStateEvent) => {
+      if (e.state?.ratingModalReturn) return;
       if (searchResultsOpen.current) {
         searchResultsOpen.current = false;
         return;

@@ -199,4 +199,30 @@ describe('Dashboard movie tab', () => {
     expect(await screen.findByText('A first-contact story')).toBeInTheDocument();
     expect(api.getMovieDetails).toHaveBeenCalledWith(7);
   });
+
+  it('browser Back closes the rating dialog without closing movie details', async () => {
+    const trackedMovie = {
+      id: 'movie-7',
+      tmdbId: 7,
+      title: 'Arrival',
+      status: 'PLANNED' as const,
+      personalRating: 8,
+      ratingAspects: { story: 3 as const },
+    };
+    vi.mocked(api.getMovies).mockResolvedValue([trackedMovie]);
+    vi.mocked(api.getMovieDetails).mockResolvedValue(trackedMovie);
+
+    render(<Dashboard />);
+    await waitFor(() => expect(api.getShows).toHaveBeenCalled());
+    fireEvent.click(await screen.findByRole('button', { name: 'My Movies' }));
+    fireEvent.click(await screen.findByTestId('movie-card-movie-7'));
+    fireEvent.click(await screen.findByRole('button', { name: 'My Rating: 8.0/10' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add details' }));
+
+    fireEvent(window, new PopStateEvent('popstate', { state: { ratingModalReturn: true } }));
+
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Arrival', level: 2 })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'My Rating: 8.0/10' })).toBeInTheDocument();
+  });
 });

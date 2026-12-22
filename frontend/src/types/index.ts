@@ -1,6 +1,9 @@
 export type WatchStatus = 'WATCHING_NOW' | 'NOT_WATCHED' | 'UP_TO_DATE' | 'FINISHED' | 'DROPPED';
 export type ProductionStatus = 'ONGOING' | 'ENDED';
 export type MovieStatus = 'PLANNED' | 'WATCHED';
+export type RatingAspectKey = 'story' | 'pacing' | 'characters' | 'world' | 'tone' | 'fidelity';
+export type RatingAspectValue = 1 | 2 | 3;
+export type RatingAspects = Partial<Record<RatingAspectKey, RatingAspectValue>>;
 
 export interface MovieEntry {
   id: string;
@@ -15,6 +18,7 @@ export interface MovieEntry {
   imdbRating?: string;
   rottenTomatoesScore?: string;
   personalRating?: number | null;
+  ratingAspects?: RatingAspects | null;
   status: MovieStatus;
   watchedDate?: string;
   lastRefreshedAt?: string;
@@ -69,6 +73,7 @@ export interface TrackedShow {
   tmdbRating?: number | null;
   rtRating?: string;
   personalRating?: number | null;
+  ratingAspects?: RatingAspects | null;
 }
 
 export interface ShowSearchResult {

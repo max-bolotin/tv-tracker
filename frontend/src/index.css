@@ -1029,7 +1029,10 @@ body {
 
 .rating-modal {
   position: relative;
-  width: min(100%, 360px);
+  width: min(100%, 520px);
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--rating-modal-bg);
   border: 1px solid var(--rating-modal-border);
   border-radius: 12px;
@@ -1069,9 +1072,130 @@ body {
 
 .rating-modal-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.5rem;
   margin-top: 1rem;
+}
+
+.rating-saved-state {
+  margin: 0.75rem 0 0;
+  color: var(--rating-modal-muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+.rating-details-toggle {
+  display: block;
+  margin: 0.75rem auto 0;
+}
+
+.rating-aspects-panel {
+  margin-top: 1rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--rating-modal-border);
+}
+
+.rating-aspects-hint {
+  margin: 0 0 0.75rem;
+  color: var(--rating-modal-muted);
+  font-size: 0.85rem;
+}
+
+.rating-aspect-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.rating-aspect-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.rating-aspect-row legend {
+  flex: 1;
+  color: var(--rating-modal-title);
+  font-size: 0.9rem;
+}
+
+.rating-aspect-options {
+  display: grid;
+  flex: 1.3;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.3rem;
+}
+
+.rating-aspect-option {
+  min-height: 44px;
+  padding: 0.5rem 0.25rem;
+  border: 1px solid var(--rating-modal-border);
+  border-radius: 8px;
+  background: var(--rating-modal-secondary-bg);
+  color: var(--rating-modal-secondary-text);
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+
+.rating-aspect-option.selected {
+  border-color: var(--rating-modal-accent);
+  box-shadow: inset 0 0 0 1px var(--rating-modal-accent);
+}
+
+.rating-aspect-option:focus-visible {
+  outline: 2px solid var(--rating-modal-accent);
+  outline-offset: 2px;
+}
+
+.rating-aspect-save-state {
+  min-height: 1.2em;
+  margin: 0.6rem 0 0;
+  color: var(--rating-modal-muted);
+  font-size: 0.8rem;
+  text-align: right;
+}
+
+.rating-aspect-save-state.error,
+.rating-error {
+  color: #d65b5b;
+}
+
+.rating-error {
+  margin: 0.75rem 0 0;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 480px) {
+  .rating-modal-backdrop {
+    align-items: flex-end;
+    padding: 0.5rem;
+  }
+
+  .rating-modal {
+    max-height: calc(100dvh - 1rem);
+    padding: 1.25rem 0.75rem 0.75rem;
+  }
+
+  .rating-aspect-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0.25rem;
+  }
+
+  .rating-aspect-option {
+    min-height: 48px;
+  }
+
+  .rating-modal-actions > button {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
 }
 
 .secondary-action, .primary-action {
