@@ -67,5 +67,8 @@ describe('ShowDetail rating details', () => {
     await waitFor(() => expect(api.updatePersonalRating).toHaveBeenCalledWith('show/1', 6));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add details' })).toBeInTheDocument();
+    const savedNotice = await screen.findByText('Saved');
+    expect(savedNotice).toHaveClass('rating-saved-state');
+    expect(savedNotice.parentElement).toHaveClass('rating-value-row');
   });
 });

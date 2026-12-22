@@ -391,11 +391,15 @@ export function MyRatingModal<T extends RatedEntity>({
           <div className="rating-scale-labels" aria-hidden="true">
             <span>0</span><span>2</span><span>4</span><span>6</span><span>8</span><span>10</span>
           </div>
-          <div className="rating-value-display">
-            {rating == null ? 'Not rated' : `${rating.toFixed(1).replace(/\.0$/, '')}/10`}
+          <div className="rating-value-row">
+            <div className="rating-value-display">
+              {rating == null ? 'Not rated' : `${rating.toFixed(1).replace(/\.0$/, '')}/10`}
+            </div>
+            <span className={`rating-saved-state${ratingSaveNotice ? ' visible' : ''}`} role="status">
+              {ratingSaveNotice ? 'Saved' : ''}
+            </span>
           </div>
         </div>
-        {ratingSaveNotice && <p className="rating-saved-state" role="status">Saved</p>}
         {ratingSaved && (
           <button
             type="button"
