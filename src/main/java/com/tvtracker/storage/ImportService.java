@@ -5,6 +5,7 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -75,6 +76,9 @@ public class ImportService {
     show.ratingsUpdatedAt = imported.ratingsUpdatedAt;
     show.ratingLastFetched = imported.ratingLastFetched;
     show.personalRating = imported.personalRating;
+    show.ratingAspects = imported.ratingAspects == null
+        ? null
+        : new LinkedHashMap<>(imported.ratingAspects);
     show.cast = imported.cast == null ? new ArrayList<>() : new ArrayList<>(imported.cast);
     show.seasons = imported.seasons == null
         ? new ArrayList<>()
@@ -152,6 +156,9 @@ public class ImportService {
       entry.ratingsUpdatedAt = show.ratingsUpdatedAt;
       entry.ratingLastFetched = show.ratingLastFetched;
       entry.personalRating = show.personalRating;
+      entry.ratingAspects = show.ratingAspects == null
+          ? null
+          : new LinkedHashMap<>(show.ratingAspects);
       entry.cast = show.cast == null ? new ArrayList<>() : new ArrayList<>(show.cast);
       entry.seasons = toSeasonDetails(seasons);
       if (show.watchStatus == WatchStatus.WATCHING_NOW) {

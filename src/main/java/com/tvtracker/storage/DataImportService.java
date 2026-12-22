@@ -9,6 +9,7 @@ import com.tvtracker.exception.InvalidImportException;
 import com.tvtracker.model.ImportExportPayload;
 import com.tvtracker.model.MovieEntry;
 import com.tvtracker.model.MovieStatus;
+import com.tvtracker.model.RatingAspects;
 import com.tvtracker.model.Season;
 import com.tvtracker.model.TrackedShow;
 import com.tvtracker.model.WatchStatus;
@@ -77,6 +78,7 @@ public class DataImportService {
                 }
             }
         }
+        validateShowRatingAspects(root);
         boolean moviesPresent = root.has("movies");
         List<MovieEntry> movies = moviesPresent ? validateMovies(root.get("movies")) : null;
 
@@ -102,12 +104,18 @@ public class DataImportService {
             MovieStorageService.ImportFileSnapshot movieSnapshot =
                     moviesPresent ? movieStorage.snapshotForImport(userId) : null;
             if (moviesPresent) {
-                preserveMovieIdsForDifferentEntries(movies, movieStorage.load(userId));
+                List<MovieEntry> storedMovies = movieStorage.load(userId);
+                preserveMovieIdsForDifferentEntries(movies, storedMovies);
+                preserveMovieAspects(movies, storedMovies);
+                movies.forEach(movie ->
+                        movie.ratingAspects = RatingAspects.copyAndValidate(movie.ratingAspects));
             }
             List<TrackedShow> showsToWrite = null;
             if (showsPresent) {
                 List<TrackedShow> current = showStorage.loadForImport(userId);
                 preserveExistingRatings(importedShows, current);
+                importedShows.forEach(show ->
+                        show.ratingAspects = RatingAspects.copyAndValidate(show.ratingAspects));
                 showsToWrite = mergeShowSections(current, resolved.shows(), root);
                 ensureImportedShowsPresent(resolved.shows(), showsToWrite);
             }
@@ -169,6 +177,43 @@ public class DataImportService {
         }
     }
 
+    private static void preserveMovieAspects(List<MovieEntry> imported, List<MovieEntry> stored) {
+        Map<Long, MovieEntry> storedByTmdbId = new HashMap<>();
+        for (MovieEntry movie : stored) {
+            if (movie.tmdbId != null) {
+                storedByTmdbId.put(movie.tmdbId, movie);
+            }
+        }
+        for (MovieEntry movie : imported) {
+            if (movie.ratingAspects == null && movie.tmdbId != null) {
+                MovieEntry existing = storedByTmdbId.get(movie.tmdbId);
+                if (existing != null && existing.ratingAspects != null) {
+                    movie.ratingAspects = new HashMap<>(existing.ratingAspects);
+                }
+            }
+        }
+    }
+
+    private static void validateShowRatingAspects(JsonNode root) {
+        for (ShowSection section : SHOW_SECTIONS) {
+            JsonNode entries = root.get(section.key());
+            if (entries == null || !entries.isArray()) {
+                continue;
+            }
+            for (int index = 0; index < entries.size(); index++) {
+                JsonNode entry = entries.get(index);
+                if (entry.isObject()) {
+                    try {
+                        RatingAspects.fromJson(entry.get("ratingAspects"),
+                                section.key() + "[" + index + "].ratingAspects");
+                    } catch (IllegalArgumentException e) {
+                        throw new InvalidImportException(e.getMessage(), e);
+                    }
+                }
+            }
+        }
+    }
+
     private static int validateVersion(JsonNode root) {
         JsonNode versionNode = root.get("version");
         if (versionNode == null) {
@@ -220,6 +265,12 @@ public class DataImportService {
                 throw new InvalidImportException(fieldPrefix + " contains invalid movie data", e);
             }
             movie.tmdbId = tmdbId;
+            try {
+                movie.ratingAspects = RatingAspects.fromJson(
+                        node.get("ratingAspects"), fieldPrefix + ".ratingAspects");
+            } catch (IllegalArgumentException e) {
+                throw new InvalidImportException(e.getMessage(), e);
+            }
 
             JsonNode statusNode = node.get("status");
             if (statusNode == null || statusNode.isNull()) {
@@ -348,6 +399,9 @@ public class DataImportService {
             if (show.rtRating == null) show.rtRating = existing.rtRating;
             if (show.ratingsUpdatedAt == null) show.ratingsUpdatedAt = existing.ratingsUpdatedAt;
             if (show.ratingLastFetched == null) show.ratingLastFetched = existing.ratingLastFetched;
+            if (show.ratingAspects == null && existing.ratingAspects != null) {
+                show.ratingAspects = new HashMap<>(existing.ratingAspects);
+            }
             Map<Integer, Season> existingSeasons = new HashMap<>();
             if (existing.seasons != null) {
                 existing.seasons.forEach(season -> existingSeasons.put(season.number, season));

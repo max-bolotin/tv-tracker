@@ -4,6 +4,7 @@ import com.tvtracker.exception.UpstreamServiceException;
 import com.tvtracker.model.Season;
 import com.tvtracker.model.Actor;
 import com.tvtracker.model.MovieEntry;
+import com.tvtracker.model.RatingAspects;
 import com.tvtracker.model.MovieSearchResult;
 import com.tvtracker.model.ShowSearchResult;
 import com.tvtracker.model.ProductionStatus;
@@ -535,6 +536,7 @@ public class MetadataService {
     copy.imdbRating = source.imdbRating;
     copy.rottenTomatoesScore = source.rottenTomatoesScore;
     copy.personalRating = source.personalRating;
+    copy.ratingAspects = RatingAspects.copyAndValidate(source.ratingAspects);
     copy.status = source.status;
     copy.watchedDate = source.watchedDate;
     copy.lastRefreshedAt = source.lastRefreshedAt;

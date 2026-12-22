@@ -1,6 +1,8 @@
 package com.tvtracker.controller;
 
 import com.tvtracker.exception.ShowNotFoundException;
+import com.tvtracker.exception.InvalidRatingAspectsException;
+import com.tvtracker.model.RatingAspects;
 import com.tvtracker.model.ShowSearchResult;
 import com.tvtracker.model.TrackedShow;
 import com.tvtracker.model.ProductionStatus;
@@ -8,6 +10,7 @@ import com.tvtracker.model.WatchStatus;
 import com.tvtracker.provider.MetadataService;
 import com.tvtracker.security.CurrentUserContext;
 import com.tvtracker.storage.JsonStorageService;
+import tools.jackson.databind.JsonNode;
 import java.util.ArrayList;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -16,7 +19,9 @@ import java.io.IOException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -138,7 +143,33 @@ public class ShowController {
    TrackedShow show = storage.findById(userId, id)
        .orElseThrow(() -> new ShowNotFoundException(id));
    show.personalRating = body.personalRating();
+   if (body.personalRating() == null) {
+     show.ratingAspects = null;
+   }
    return storage.save(userId, show, false);
+  }
+
+  @PatchMapping("/{id}/rating-aspects")
+  public TrackedShow updateRatingAspects(
+      @PathVariable String id, @RequestBody JsonNode request) throws IOException {
+    if (request == null || !request.isObject() || !request.has("ratingAspects")) {
+      throw new InvalidRatingAspectsException("ratingAspects property is required");
+    }
+    Map<String, Integer> aspects;
+    try {
+      aspects = RatingAspects.copyAndValidate(
+          RatingAspects.fromJson(request.get("ratingAspects"), "ratingAspects"));
+    } catch (IllegalArgumentException e) {
+      throw new InvalidRatingAspectsException(e.getMessage());
+    }
+    String userId = CurrentUserContext.currentUserId();
+    TrackedShow show = storage.findById(userId, id)
+        .orElseThrow(() -> new ShowNotFoundException(id));
+    if (aspects != null && show.personalRating == null) {
+      throw new InvalidRatingAspectsException("Aspect ratings require an overall personal rating");
+    }
+    show.ratingAspects = aspects;
+    return storage.save(userId, show, false);
   }
 
   /**
@@ -234,6 +265,9 @@ public class ShowController {
     fresh.id = existing.id;
     fresh.watchStatus = existing.watchStatus;
     fresh.personalRating = existing.personalRating;
+    fresh.ratingAspects = existing.ratingAspects == null
+        ? null
+        : new LinkedHashMap<>(existing.ratingAspects);
     fresh.imdbId = nonBlankOrExisting(fresh.imdbId, existing.imdbId);
     fresh.imdbRating = nonBlankOrExisting(fresh.imdbRating, existing.imdbRating);
     if (fresh.tmdbRating == null) fresh.tmdbRating = existing.tmdbRating;

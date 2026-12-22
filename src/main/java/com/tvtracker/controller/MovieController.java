@@ -1,10 +1,12 @@
 package com.tvtracker.controller;
 
 import com.tvtracker.exception.InvalidMovieRequestException;
+import com.tvtracker.exception.InvalidRatingAspectsException;
 import com.tvtracker.exception.MovieNotFoundException;
 import com.tvtracker.model.MovieEntry;
 import com.tvtracker.model.MovieSearchResult;
 import com.tvtracker.model.MovieStatus;
+import com.tvtracker.model.RatingAspects;
 import com.tvtracker.provider.MetadataService;
 import com.tvtracker.provider.MovieMetadataMerger;
 import com.tvtracker.security.CurrentUserContext;
@@ -21,12 +23,14 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import tools.jackson.databind.JsonNode;
 
 import java.io.IOException;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.util.Locale;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 @RestController
@@ -139,7 +143,33 @@ public class MovieController {
             throw new InvalidMovieRequestException("Personal rating must be between 0 and 10 in 0.5 steps");
         }
         String userId = CurrentUserContext.currentUserId();
-        return storage.update(userId, id, movie -> movie.personalRating = rating);
+        return storage.update(userId, id, movie -> {
+            movie.personalRating = rating;
+            if (rating == null) {
+                movie.ratingAspects = null;
+            }
+        });
+    }
+
+    @PatchMapping("/{id}/rating-aspects")
+    public MovieEntry updateRatingAspects(@PathVariable String id, @RequestBody JsonNode request)
+            throws IOException {
+        if (request == null || !request.isObject() || !request.has("ratingAspects")) {
+            throw new InvalidRatingAspectsException("ratingAspects property is required");
+        }
+        Map<String, Integer> aspects;
+        try {
+            aspects = RatingAspects.copyAndValidate(
+                    RatingAspects.fromJson(request.get("ratingAspects"), "ratingAspects"));
+        } catch (IllegalArgumentException e) {
+            throw new InvalidRatingAspectsException(e.getMessage());
+        }
+        return storage.update(CurrentUserContext.currentUserId(), id, movie -> {
+            if (aspects != null && movie.personalRating == null) {
+                throw new InvalidRatingAspectsException("Aspect ratings require an overall personal rating");
+            }
+            movie.ratingAspects = aspects;
+        });
     }
 
     @DeleteMapping("/{id}")

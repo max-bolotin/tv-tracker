@@ -10,6 +10,7 @@ import com.tvtracker.provider.MetadataService;
 import com.tvtracker.security.CurrentUserContext;
 import com.tvtracker.storage.JsonStorageService;
 import java.util.ArrayList;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -18,6 +19,7 @@ import org.springframework.http.ResponseEntity;
 
 import java.util.List;
 import java.util.Optional;
+import tools.jackson.databind.ObjectMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -180,12 +182,14 @@ class ShowControllerTest {
   void updatePersonalRating_savesProvidedValueAndKeepsPosition() throws Exception {
     TrackedShow show = show("1", WatchStatus.WATCHING_NOW);
     show.personalRating = 7.5;
+    show.ratingAspects = Map.of("story", 2);
     when(storage.findById(USER_ID, "1")).thenReturn(Optional.of(show));
     when(storage.save(eq(USER_ID), any(TrackedShow.class), eq(false))).thenAnswer(inv -> inv.getArgument(1));
 
     TrackedShow result = controller.updatePersonalRating("1", new ShowController.PersonalRatingUpdate(8.5));
 
     assertThat(result.personalRating).isEqualTo(8.5);
+    assertThat(result.ratingAspects).containsEntry("story", 2);
     assertThat(show.personalRating).isEqualTo(8.5);
     verify(storage).save(eq(USER_ID), eq(show), eq(false));
   }
@@ -194,14 +198,66 @@ class ShowControllerTest {
   void updatePersonalRating_acceptsNullToClearRatingWithoutMovingPosition() throws Exception {
     TrackedShow show = show("1", WatchStatus.UP_TO_DATE);
     show.personalRating = 6.5;
+    show.ratingAspects = Map.of("story", 2);
     when(storage.findById(USER_ID, "1")).thenReturn(Optional.of(show));
     when(storage.save(eq(USER_ID), any(TrackedShow.class), eq(false))).thenAnswer(inv -> inv.getArgument(1));
 
     TrackedShow result = controller.updatePersonalRating("1", new ShowController.PersonalRatingUpdate(null));
 
     assertThat(result.personalRating).isNull();
+    assertThat(result.ratingAspects).isNull();
     assertThat(show.personalRating).isNull();
     verify(storage).save(eq(USER_ID), eq(show), eq(false));
+  }
+
+  @Test
+  void updateRatingAspectsValidatesAndSavesAspectValues() throws Exception {
+    TrackedShow show = show("1", WatchStatus.WATCHING_NOW);
+    show.personalRating = 8.0;
+    when(storage.findById(USER_ID, "1")).thenReturn(Optional.of(show));
+    when(storage.save(eq(USER_ID), any(TrackedShow.class), eq(false))).thenAnswer(inv -> inv.getArgument(1));
+    ObjectMapper mapper = new ObjectMapper();
+
+    TrackedShow result = controller.updateRatingAspects(
+        "1", mapper.readTree("{\"ratingAspects\":{\"story\":3,\"tone\":1}}"));
+
+    assertThat(result.ratingAspects).containsExactlyInAnyOrderEntriesOf(Map.of("story", 3, "tone", 1));
+    assertThatThrownBy(() -> controller.updateRatingAspects(
+        "1", mapper.readTree("{\"ratingAspects\":{\"unknown\":2}}")))
+        .isInstanceOf(com.tvtracker.exception.InvalidRatingAspectsException.class);
+    assertThatThrownBy(() -> controller.updateRatingAspects(
+        "1", mapper.readTree("{\"ratingAspects\":{\"story\":2.5}}")))
+        .isInstanceOf(com.tvtracker.exception.InvalidRatingAspectsException.class);
+  }
+
+  @Test
+  void updateRatingAspectsRequiresPropertyAndAnOverallRatingForNonEmptyAspects() throws Exception {
+    TrackedShow show = show("1", WatchStatus.WATCHING_NOW);
+    when(storage.findById(USER_ID, "1")).thenReturn(Optional.of(show));
+    ObjectMapper mapper = new ObjectMapper();
+
+    assertThatThrownBy(() -> controller.updateRatingAspects("1", mapper.readTree("{}")))
+        .isInstanceOf(com.tvtracker.exception.InvalidRatingAspectsException.class);
+    assertThatThrownBy(() -> controller.updateRatingAspects(
+        "1", mapper.readTree("{\"ratingAspects\":{\"story\":3}}")))
+        .isInstanceOf(com.tvtracker.exception.InvalidRatingAspectsException.class);
+  }
+
+  @Test
+  void updateRatingAspectsExplicitNullOrEmptyClearsExistingAspects() throws Exception {
+    TrackedShow show = show("1", WatchStatus.WATCHING_NOW);
+    show.personalRating = 8.0;
+    show.ratingAspects = Map.of("story", 3);
+    when(storage.findById(USER_ID, "1")).thenReturn(Optional.of(show));
+    when(storage.save(eq(USER_ID), any(TrackedShow.class), eq(false))).thenAnswer(inv -> inv.getArgument(1));
+    ObjectMapper mapper = new ObjectMapper();
+
+    controller.updateRatingAspects("1", mapper.readTree("{\"ratingAspects\":null}"));
+    assertThat(show.ratingAspects).isNull();
+    show.ratingAspects = Map.of("story", 3);
+
+    controller.updateRatingAspects("1", mapper.readTree("{\"ratingAspects\":{}}"));
+    assertThat(show.ratingAspects).isNull();
   }
 
   // ---- toggleEpisode ----
@@ -291,6 +347,7 @@ class ShowControllerTest {
     existing.seasons.add(season(1, existingEp));
     existing.tmdbId = 42L;
     existing.personalRating = 9.0;
+    existing.ratingAspects = Map.of("story", 3, "pacing", 1);
     existing.cast = List.of(new com.tvtracker.model.Actor("Actor One", "/p1.jpg"));
 
     Episode freshEp = episode(1, false);
@@ -306,6 +363,8 @@ class ShowControllerTest {
     assertThat(result.id).isEqualTo("1");
     assertThat(result.watchStatus).isEqualTo(WatchStatus.WATCHING_NOW);
     assertThat(result.personalRating).isEqualTo(9.0);
+    assertThat(result.ratingAspects).containsExactlyInAnyOrderEntriesOf(
+        Map.of("story", 3, "pacing", 1));
     assertThat(result.cast).hasSize(1);
     assertThat(freshEp.watched).isTrue(); // carried over from the existing episode
     assertThat(result.metadataLastRefreshedAt).isNotNull();

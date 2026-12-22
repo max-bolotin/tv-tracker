@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -52,6 +53,7 @@ class ImportServiceTest {
     entry.ratingsUpdatedAt = "2026-10-01";
     entry.ratingLastFetched = "2026-10-02";
     entry.personalRating = 9.0;
+    entry.ratingAspects = Map.of("story", 3, "world", 2);
     entry.cast = List.of(new Actor("Actor", "/actor.jpg", "https://example.test/actor"));
     entry.seasons.getFirst().imdbRating = "8.1";
     entry.seasons.getFirst().rtRating = "90%";
@@ -74,6 +76,7 @@ class ImportServiceTest {
     assertEquals("2026-10-01", imported.ratingsUpdatedAt);
     assertEquals("2026-10-02", imported.ratingLastFetched);
     assertEquals(9.0, imported.personalRating);
+    assertEquals(Map.of("story", 3, "world", 2), imported.ratingAspects);
     assertEquals("Actor", imported.cast.getFirst().name);
     assertEquals("8.1", imported.seasons.getFirst().imdbRating);
     assertEquals("90%", imported.seasons.getFirst().rtRating);
@@ -93,6 +96,7 @@ class ImportServiceTest {
     original.ratingsUpdatedAt = "2026-10-01";
     original.ratingLastFetched = "2026-10-02";
     original.personalRating = 9.0;
+    original.ratingAspects = Map.of("story", 3, "tone", 1);
     original.cast = new ArrayList<>(List.of(new Actor("Actor", "/actor.jpg", null)));
     Season season = original.seasons.getFirst();
     season.imdbRating = "8.1";
@@ -112,6 +116,7 @@ class ImportServiceTest {
     assertEquals(original.ratingsUpdatedAt, restored.ratingsUpdatedAt);
     assertEquals(original.ratingLastFetched, restored.ratingLastFetched);
     assertEquals(original.personalRating, restored.personalRating);
+    assertEquals(original.ratingAspects, restored.ratingAspects);
     assertEquals(original.cast.getFirst().name, restored.cast.getFirst().name);
     assertEquals(season.imdbRating, restored.seasons.getFirst().imdbRating);
     assertEquals(season.rtRating, restored.seasons.getFirst().rtRating);

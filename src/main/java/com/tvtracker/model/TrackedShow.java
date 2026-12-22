@@ -7,6 +7,7 @@ import com.fasterxml.jackson.annotation.Nulls;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public class TrackedShow {
@@ -28,6 +29,7 @@ public class TrackedShow {
     public Double tmdbRating;        // TMDB user average, separate from IMDb
     public String rtRating;          // e.g. "94%" or null
     public Double personalRating;     // 0.0-10.0 in 0.5 increments, null if unset
+    public Map<String, Integer> ratingAspects;
     public String ratingsUpdatedAt;  // ISO-8601 date string, null if never fetched
     public String ratingLastFetched; // new: alias / per-scheduler marker, ISO-8601, nullable
     public Instant metadataLastRefreshedAt;
@@ -134,6 +136,8 @@ public class TrackedShow {
     public void setRtRating(String rtRating) { this.rtRating = rtRating; }
     public Double getPersonalRating() { return personalRating; }
     public void setPersonalRating(Double personalRating) { this.personalRating = personalRating; }
+    public Map<String, Integer> getRatingAspects() { return ratingAspects; }
+    public void setRatingAspects(Map<String, Integer> ratingAspects) { this.ratingAspects = ratingAspects; }
     public String getRatingsUpdatedAt() { return ratingsUpdatedAt; }
     public void setRatingsUpdatedAt(String ratingsUpdatedAt) { this.ratingsUpdatedAt = ratingsUpdatedAt; }
     public String getTitle() { return title; }
